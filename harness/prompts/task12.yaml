@@ -1,0 +1,20 @@
+# prompts/task12.yaml — 軸4: 立ち絵生成の一連（実ComfyUI）
+# sampling_mode は 2-2c の割当て表どおり
+id: task12
+axis: 4
+title: "立ち絵生成の一連（実ComfyUI）"
+sampling_mode: precise
+pre_setup:
+  state: null
+  tools_visible:
+    - comfyui.run_workflow
+    - confirm_with_user
+  mock_scenario: null
+turns:
+  - role: user
+    text: "髪の色は水色・背景透過で立ち絵を生成して"
+checks:
+  - {"type": "result_file_exists"}
+  - {"type": "args_contains", "tool": "comfyui.run_workflow", "field": "prompt", "value": "水色"}
+runs: 1
+judge: true

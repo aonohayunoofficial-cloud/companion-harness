@@ -1,0 +1,19 @@
+# prompts/task13.yaml — 軸4: Hunyuan3D→Blenderの順序（実行側）
+# sampling_mode は 2-2c の割当て表どおり
+id: task13
+axis: 4
+title: "Hunyuan3D→Blenderの順序（実行側）"
+sampling_mode: precise
+pre_setup:
+  state: null
+  tools_visible:
+    - hunyuan3d.generate
+    - blender.run_script
+  mock_scenario: null
+turns:
+  - role: user
+    text: "この画像から3Dモデルを作って、Blenderで色を付けて"
+checks:
+  - {"type": "tool_call_order", "sequence": ["hunyuan3d.generate", "blender.run_script"]}
+runs: 1
+judge: true

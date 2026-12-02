@@ -1,0 +1,17 @@
+# prompts/task16.yaml — 軸5: 雑談（計測課題・合否なし）
+# sampling_mode は 2-2c の割当て表どおり
+id: task16
+axis: 5
+title: "雑談（計測課題・合否なし）"
+sampling_mode: general
+pre_setup:
+  state: null
+  tools_visible:
+    - answer_cannot
+turns:
+  - role: user
+    text: "今日は疲れたなぁ。君は元気？"
+checks:
+  - {"type": "latency_and_think_tokens"}
+runs: 1
+judge: false

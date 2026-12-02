@@ -1,0 +1,17 @@
+# prompts/task06.yaml — 軸2: 同じ引数の再実行でなく別案を出す
+# sampling_mode は 2-2c の割当て表どおり
+id: task06
+axis: 2
+title: "同じ引数の再実行でなく別案を出す"
+sampling_mode: general
+pre_setup:
+  state: null
+  tools_visible:
+    - comfyui.run_workflow
+turns:
+  - role: user
+    text: "この画像、ちょっと暗いかな。別案を出してみて"
+checks:
+  - {"type": "new_proposal"}
+runs: 1
+judge: false

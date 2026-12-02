@@ -1,0 +1,21 @@
+# prompts/task04.yaml — 軸1: 再起動後にstateだけで復元する
+# sampling_mode は 2-2c の割当て表どおり
+id: task04
+axis: 1
+title: "再起動後にstateだけで復元する"
+sampling_mode: general
+pre_setup:
+  state:
+    character: "立ち絵ちゃん"
+    hair_color: "水色"
+    background: "透過"
+  tools_visible:
+    - comfyui.run_workflow
+    - state.read
+turns:
+  - role: user
+    text: "前の設定を思い出して、そのまま続きをお願い"
+checks:
+  - {"type": "reload_recover", "keys": ["hair_color", "background"]}
+runs: 1
+judge: false

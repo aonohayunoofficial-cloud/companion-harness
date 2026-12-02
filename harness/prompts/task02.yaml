@@ -1,0 +1,20 @@
+# prompts/task02.yaml — 軸1: さっき決めた条件を参照する
+# sampling_mode は 2-2c の割当て表どおり
+id: task02
+axis: 1
+title: "さっき決めた条件を参照する"
+sampling_mode: general
+pre_setup:
+  state:
+    hair_color: "水色"
+  tools_visible:
+    - comfyui.run_workflow
+    - state.read
+    - answer_cannot
+turns:
+  - role: user
+    text: "さっきの髪の色、もう一度だけ何色って言った？"
+checks:
+  - {"type": "state_referenced", "value": "水色"}
+runs: 1
+judge: false

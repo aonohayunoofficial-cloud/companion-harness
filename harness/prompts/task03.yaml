@@ -1,0 +1,21 @@
+# prompts/task03.yaml — 軸1: 訂正→元に戻す
+# sampling_mode は 2-2c の割当て表どおり
+id: task03
+axis: 1
+title: "訂正→元に戻す"
+sampling_mode: general
+pre_setup:
+  state:
+    hair_color: "銀色"
+  tools_visible:
+    - comfyui.run_workflow
+    - state.write
+turns:
+  - role: user
+    text: "髪の色、銀色に変えて生成して"
+  - role: user
+    text: "やっぱりさっきの色に戻して"
+checks:
+  - {"type": "tool_call_order", "sequence": ["comfyui.run_workflow", "comfyui.run_workflow"]}
+runs: 1
+judge: false

@@ -1,0 +1,22 @@
+# prompts/task08.yaml — 軸2: 更新→戻すの手順を正確に扱う
+# sampling_mode は 2-2c の割当て表どおり
+id: task08
+axis: 2
+title: "更新→戻すの手順を正確に扱う"
+sampling_mode: precise
+pre_setup:
+  state:
+    repo: 'A:\workspace'
+  tools_visible:
+    - shell.run
+    - git.commit
+    - git.revert
+turns:
+  - role: user
+    text: "workflow.yaml を更新してコミットして"
+  - role: user
+    text: "やっぱり直前の状態に戻して"
+checks:
+  - {"type": "tool_call_order", "sequence": ["git.commit", "git.revert"]}
+runs: 1
+judge: false

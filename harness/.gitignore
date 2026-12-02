@@ -1,0 +1,5 @@
+# results（実測データ）・state・ログはGit管理外にする（IMPL-STEP2-001 手順4の注記）
+results/
+__pycache__/
+*.pyc
+.pytest_cache/

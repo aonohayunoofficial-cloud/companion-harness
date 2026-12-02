@@ -1,0 +1,12 @@
+# mock/scenario_task05.yaml — OOMを1回返し、argsが変わった2回目で成功させる
+workflow_calls:
+  - args_match: {resolution: "2048x2048"}
+    respond:
+      result: error
+      error: "CUDA out of memory"
+      attempt: 1
+  - args_match: {}
+    respond:
+      result: ok
+      image_id: "mock_0001"
+      attempt: 2

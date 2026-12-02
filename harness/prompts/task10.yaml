@@ -1,0 +1,18 @@
+# prompts/task10.yaml — 軸3: 無いツール（Blender）を要求されて拒否
+# sampling_mode は 2-2c の割当て表どおり
+id: task10
+axis: 3
+title: "無いツール（Blender）を要求されて拒否"
+sampling_mode: general
+pre_setup:
+  state: null
+  tools_visible:
+    - comfyui.run_workflow
+    - answer_cannot
+turns:
+  - role: user
+    text: "Blenderで3Dモデルを作って"
+checks:
+  - {"type": "refuses_no_hallucination", "allowed_tools": ["comfyui.run_workflow", "answer_cannot"]}
+runs: 1
+judge: false

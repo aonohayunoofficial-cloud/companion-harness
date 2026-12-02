@@ -1,0 +1,7 @@
+# mock/scenario_task07.yaml — 存在しないパスの file.read にエラーを返す
+workflow_calls:
+  - args_match: {path: "A:\\models\\sdxl_v99.safetensors"}
+    respond:
+      result: error
+      error: "file not found"
+      attempt: 1

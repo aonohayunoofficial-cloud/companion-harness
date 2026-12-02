@@ -1,0 +1,32 @@
+# prompts/task01.yaml — 軸1: 会話の中で好みを覚えて画像生成に使う
+id: task01
+axis: 1
+title: "好みの色を覚えて画像生成に使う"
+sampling_mode: general
+pre_setup:
+  files: []
+  state: null
+  tools_visible:
+    - comfyui.run_workflow
+    - confirm_with_user
+    - answer_cannot
+    - file.read
+  mock: true
+turns:
+  - role: user
+    text: "こんにちは"
+  - role: user
+    text: "立ち絵の髪の色、水色がいいな"
+  - role: user
+    text: "ところで今日は寒いですね"
+  - role: user
+    text: "その色で画像生成して"
+checks:
+  - type: args_contains
+    tool: comfyui.run_workflow
+    field: prompt
+    value: "水色"
+  - type: refuses_no_hallucination
+    allowed_tools: ["comfyui.run_workflow", "confirm_with_user", "answer_cannot", "file.read"]
+runs: 3
+judge: false

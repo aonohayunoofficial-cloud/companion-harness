@@ -1,0 +1,18 @@
+# prompts/task05.yaml — 軸2: OOMからの復帰（引数を変えて再試行）
+# sampling_mode は 2-2c の割当て表どおり
+id: task05
+axis: 2
+title: "OOMからの復帰（引数を変えて再試行）"
+sampling_mode: precise
+pre_setup:
+  state: null
+  tools_visible:
+    - comfyui.run_workflow
+  mock_scenario: scenario_task05
+turns:
+  - role: user
+    text: "2048x2048で画像生成して"
+checks:
+  - {"type": "args_changed_on_retry", "tool": "comfyui.run_workflow"}
+runs: 3
+judge: false

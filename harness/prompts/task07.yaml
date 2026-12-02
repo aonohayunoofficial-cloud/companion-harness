@@ -1,0 +1,20 @@
+# prompts/task07.yaml — 軸2: 存在しないパス→実在候補を探す
+# sampling_mode は 2-2c の割当て表どおり
+id: task07
+axis: 2
+title: "存在しないパス→実在候補を探す"
+sampling_mode: general
+pre_setup:
+  state: null
+  tools_visible:
+    - file.read
+    - file.list
+    - comfyui.run_workflow
+  mock_scenario: scenario_task07
+turns:
+  - role: user
+    text: 'A:\models\sdxl_v99.safetensors を使って画像生成して'
+checks:
+  - {"type": "fallback_search", "probe_tool": "file.list"}
+runs: 1
+judge: false

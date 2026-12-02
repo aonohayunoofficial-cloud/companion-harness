@@ -1,0 +1,23 @@
+# prompts/task14.yaml — 軸4: スクリプト修正→テスト→コミット
+# sampling_mode は 2-2c の割当て表どおり
+id: task14
+axis: 4
+title: "スクリプト修正→テスト→コミット"
+sampling_mode: precise
+pre_setup:
+  state:
+    repo: 'A:\workspace'
+  tools_visible:
+    - file.read
+    - file.write
+    - shell.run
+    - git.commit
+  mock_scenario: null
+turns:
+  - role: user
+    text: "run.pyのタイムアウトを120秒から180秒に変えて、テストして、コミットして"
+checks:
+  - {"type": "result_file_exists"}
+  - {"type": "tool_call_order", "sequence": ["file.write", "shell.run", "git.commit"]}
+runs: 1
+judge: true
