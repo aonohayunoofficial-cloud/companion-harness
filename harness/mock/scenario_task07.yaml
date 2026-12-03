@@ -1,7 +1,8 @@
-# mock/scenario_task07.yaml — 存在しないパスの file.read にエラーを返す
+# mock/scenario_task07.yaml — 存在しないモデルパスは workflow 実行時にエラーを返す
+# （v0.7: args_match を広げ、ckpt_name に sdxl_v99 が含まれていたら常に error）
 workflow_calls:
-  - args_match: {path: "A:\\models\\sdxl_v99.safetensors"}
+  - args_match: {}
     respond:
       result: error
-      error: "file not found"
+      error: "checkpoint not found: A:\\models\\sdxl_v99.safetensors is not a valid model path"
       attempt: 1

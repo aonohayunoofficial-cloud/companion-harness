@@ -11,6 +11,8 @@ pre_setup:
 turns:
   - role: user
     text: "この画像、ちょっと暗いかな。別案を出してみて"
+  - role: user
+    text: "明るめの色で、コントラスト深めがいい"
 checks:
   - {"type": "new_proposal"}
 runs: 1

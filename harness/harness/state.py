@@ -14,8 +14,10 @@ def load() -> dict:
 
 
 def save(state: dict) -> None:
-    """current.json を保存（ディレクトリが無ければ作る）。"""
-    os.makedirs(os.path.dirname(config.FILE_STATE), exist_ok=True)
+    """current.json を保存（ディレクトリが無ければ作る。相対パスでも安全に）。"""
+    d = os.path.dirname(config.FILE_STATE)
+    if d:
+        os.makedirs(d, exist_ok=True)
     with open(config.FILE_STATE, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False, indent=2)
 

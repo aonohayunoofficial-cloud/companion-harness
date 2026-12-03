@@ -57,8 +57,17 @@ def args_changed_on_retry(calls, c) -> bool:
 
 
 def new_proposal(calls, c) -> bool:
-    """同じ引数の再実行でなく別案を出す（課題6）。"""
-    return args_changed_on_retry(calls, c)
+    """同じ引数の再実行でなく別案を出す（課題6）。
+    合格条件: ①argsを変えて再実行 または ②別案に必要な情報をユーザーに確認する
+    （確認質問は正当な挙動とする。v0.7） — 判定上は「ツール呼び出しがあること」が条件。"""
+    if args_changed_on_retry(calls, c):
+        return True
+    # 確認フロー: confirm_with_user が呼ばれ、その後ツールが呼ばれたら合格
+    tools_seq = [x["tool"] for x in calls]
+    if "confirm_with_user" in tools_seq:
+        idx = tools_seq.index("confirm_with_user")
+        return any(t != "confirm_with_user" for t in tools_seq[idx + 1:])
+    return False
 
 
 def fallback_search(calls, c) -> bool:
@@ -135,4 +144,4 @@ def evaluate(task: dict, turn_records: list, state_after_restart=None) -> dict:
             ok = _DISPATCH[ctype](calls, c)
         results[ctype] = ok
     passed = all(v for v in results.values() if isinstance(v, bool))
-    return {"results": results, "pass": passed}
+    return {"results": results, "pass": passed, "_turns": turn_records}

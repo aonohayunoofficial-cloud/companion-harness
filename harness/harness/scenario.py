@@ -29,7 +29,7 @@ EXPECTED_TASKS = {
     "task12": {"axis": 4, "runs": 1, "mock": False, "judge": True},
     "task13": {"axis": 4, "runs": 1, "mock": False, "judge": True},
     "task14": {"axis": 4, "runs": 1, "mock": False, "judge": True},
-    "task15": {"axis": 4, "runs": 1, "mock": False, "judge": True},
+    "task15": {"axis": 4, "runs": 1, "mock": True, "judge": True},
     "task16": {"axis": 5, "runs": 1, "mock": True, "judge": False},
 }
 

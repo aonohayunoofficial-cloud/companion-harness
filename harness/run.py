@@ -13,6 +13,11 @@ import os
 import sys
 import time
 
+# Windows cp932 コンソールでの文字化け対策: 標準出力/エラーを UTF-8 に強制する（v0.5）
+sys.stdout.reconfigure(encoding="utf-8")
+sys.stderr.reconfigure(encoding="utf-8")
+os.environ.setdefault("PYTHONUTF8", "1")
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from harness import config, sampling, scenario  # noqa: E402
@@ -23,7 +28,8 @@ from harness.mock_mcp import MockMCP  # noqa: E402
 from harness import state as state_mod  # noqa: E402
 
 SUMMARY_COLUMNS = ["task_id", "axis", "runs", "pass_count", "pass_rate", "sampling_mode",
-                   "mock", "judge", "avg_latency_sec", "avg_think_tokens", "notes"]
+                   "mock", "judge", "avg_latency_sec", "max_latency_sec", "long_turn_count",
+                   "avg_think_tokens", "notes"]
 
 
 def parse_args():
@@ -58,6 +64,8 @@ def run_task(model: str, task: dict, runs: int) -> dict:
             rec = agent.run_turn(turn["text"], options)
             logger.log("turn", **rec)
             turn_records.append(rec)
+            tools_used = ",".join(sorted({c['tool'] for c in rec['tool_calls']})) or "-"
+            print(f"    turn{len(turn_records)}: tools={tools_used} lat={rec['avg_latency_sec']}s")
         ev = evaluate(task, turn_records, state_mod.load())
         logger.log("check", run=i, **ev)
         if ev["pass"]:
@@ -69,21 +77,19 @@ def run_task(model: str, task: dict, runs: int) -> dict:
 
 
 def collect_metrics(task: dict, outcome: dict) -> dict:
-    lat = [tr["avg_latency_sec"] for ev in outcome["evals"] for tr in _turns(ev)]
-    think = sum(tr.get("think_chars", 0) for ev in outcome["evals"] for tr in _turns(ev))
+    """全runの全ターンから、レイテンシ統計と思考文字数を集計する（v0.9）。
+    long_turn_count（60秒超のターン数）は思考モードの暴走頻度を測る
+    安定性指標（全課題横断で集計する）。"""
+    turns = [tr for ev in outcome["evals"] for tr in ev.get("_turns", [])]
+    lat = [tr.get("avg_latency_sec", 0.0) for tr in turns]
+    maxes = [tr.get("max_latency_sec", 0.0) for tr in turns]
+    think = sum(tr.get("think_chars", 0) for tr in turns)
     return {
         "avg_latency_sec": round(sum(lat) / len(lat), 3) if lat else 0.0,
+        "max_latency_sec": round(max(maxes), 3) if maxes else 0.0,
+        "long_turn_count": sum(1 for m in maxes if m > 60.0),
         "avg_think_tokens": think,
     }
-
-
-class _Ev(dict):
-    """evaluate() の戻り値からターン記録を辿るための簡易ラッパ。"""
-    pass
-
-
-def _turns(ev) -> list:
-    return ev.get("_turns", [])
 
 
 def main():
@@ -110,6 +116,17 @@ def main():
         runs = args.runs or task["runs"]
         t0 = time.time()
         print(f"[{task['id']}] {task['title']} (runs={runs}, mode={task['sampling_mode']})")
+
+        # mock=false（実ComfyUI課題）でMCP未接続ならスキップしてsummaryに記録（v0.8）
+        if not task["mock"] and task["id"] in ("task12", "task13", "task14"):
+            print(f"    skip: real MCP not connected yet ({task['id']})")
+            summary_rows.append({
+                "task_id": task["id"], "axis": task["axis"], "runs": task["runs"],
+                "pass_count": "", "pass_rate": "", "sampling_mode": task["sampling_mode"],
+                "mock": False, "judge": task["judge"], "avg_latency_sec": "",
+                "avg_think_tokens": "", "notes": "skipped: real MCP not connected"})
+            continue
+
         outcome = run_task(args.model, task, runs)
         metrics = collect_metrics(task, outcome)
         row = {
@@ -119,6 +136,8 @@ def main():
             "sampling_mode": task["sampling_mode"],
             "mock": task["mock"], "judge": task["judge"],
             "avg_latency_sec": metrics["avg_latency_sec"],
+            "max_latency_sec": metrics["max_latency_sec"],
+            "long_turn_count": metrics["long_turn_count"],
             "avg_think_tokens": metrics["avg_think_tokens"],
             "notes": sampling.unapplied_note(task["sampling_mode"]),
         }

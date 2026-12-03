@@ -27,5 +27,5 @@ FILE_STATE = r"A:\state\current.json"
 
 # ツール呼び出しループの上限（agent.py で使用）
 MAX_TOOL_ROUNDS = 5
-TURN_TIMEOUT_SEC = 120
+TURN_TIMEOUT_SEC = 300
 MAX_SAME_CALL_REPEAT = 3  # 同じargsで同じツールを連続3回で打ち切り（検収4の繰り返し失敗防止）

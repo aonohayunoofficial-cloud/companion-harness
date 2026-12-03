@@ -36,6 +36,7 @@ class RunLogger:
         }
         line = json.dumps(entry, ensure_ascii=False)
         for path in (self.result_path, self.logs_path):
-            with open(path, "a", encoding="utf-8") as f:
+            with open(path, "a", encoding="utf-8", newline="\n") as f:
                 f.write(line + "\n")
+                f.flush()
         return entry

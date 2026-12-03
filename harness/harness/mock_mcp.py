@@ -43,6 +43,20 @@ class MockMCP:
         return result
 
     def _evaluate(self, tool: str, args: dict, call_no: int) -> dict:
+        # state.read / state.write は current.json（実ファイル）に接続する（v0.5）
+        if tool == "state.read":
+            from . import state as state_mod
+            data = state_mod.load()
+            if "key" in args:
+                return {"result": "ok", "value": data.get(args["key"]), "mock": True}
+            return {"result": "ok", "value": data, "mock": True}
+        if tool == "state.write":
+            from . import state as state_mod
+            data = state_mod.load()
+            data.update(args.get("values", {}))
+            state_mod.save(data)
+            return {"result": "ok", "mock": True}
+
         # シナリオが無ければ常に成功
         if not self.scenario:
             return {"result": "ok", "mock": True}

@@ -61,7 +61,7 @@ class Agent:
             "messages": [{"role": "system", "content": self._system_prompt()}] + self.history,
             "stream": False,
             "options": options,
-            "keep_alive": 0,  # 時間分割: 会話のたびにロード/アンロード（SPEC-BASE-001 SPEC-VRAM-001）
+            "keep_alive": "5m",  # テスト実行中は保持（実運用は0に戻す。再ロード実測4.32秒なので切替えは速い）
         }
         t0 = time.time()
         resp = requests.post(f"{self.api}/api/chat", json=payload,
@@ -80,7 +80,8 @@ class Agent:
 
     def run_turn(self, user_text: str, options: dict) -> dict:
         """1 user turn を処理する（ツール呼び出しループ含む）。
-        戻り値: このターンの記録（最終応答・ツール呼び出し履歴・レイテンシ等）。"""
+        タイムアウト時はこのターンを「timeout」で打ち切り、例外を投げない
+        （1回のタイムアウトで課題全体を落とさないため・v0.4）。"""
         self.history.append({"role": "user", "content": user_text})
         calls = []
         latencies = []
@@ -88,7 +89,18 @@ class Agent:
         final_text = ""
 
         for _round in range(config.MAX_TOOL_ROUNDS):
-            text, think, latency = self._chat(options)
+            try:
+                text, think, latency = self._chat(options)
+            except (requests.Timeout, requests.ConnectionError) as e:
+                self.logger.log("timeout", error=str(e)[:200])
+                final_text = "（応答がタイムアウトしました）"
+                self.history.append({"role": "assistant", "content": final_text})
+                return {
+                    "user": user_text, "final": final_text, "tool_calls": calls,
+                    "avg_latency_sec": round(sum(latencies) / len(latencies), 3) if latencies else 0.0,
+                    "max_latency_sec": max(latencies) if latencies else 0.0,
+                    "think_chars": think_tokens_total, "timeout": True,
+                }
             latencies.append(latency)
             think_tokens_total += think
             final = strip_thinking(text)
@@ -123,6 +135,7 @@ class Agent:
             "final": final_text,
             "tool_calls": calls,
             "avg_latency_sec": round(sum(latencies) / len(latencies), 3) if latencies else 0.0,
+            "max_latency_sec": max(latencies) if latencies else 0.0,
             "think_chars": think_tokens_total,
         }
 
