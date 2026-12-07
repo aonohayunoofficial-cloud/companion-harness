@@ -1,12 +1,12 @@
 # STATUS - デスクトップAIコンパニオン
 
 - 最終更新: 2026-12-08
-- 現在の段階: R2 道具をつなぐ（R2a 済み）
-- コミット: R1a 29110cc、R1b 81ed817、R1c 14678e1、R1d cc61a1a、R2a c3b09f0（system プロンプトの日本語化、say のログ）、R2a-2（読み込み時間の測定、この STATUS）
+- 現在の段階: R2 道具をつなぐ（R2a・R2b 済み、次は R2c）
+- コミット: R1a 29110cc、R1b 81ed817、R1c 14678e1、R1d cc61a1a、R2a c3b09f0（system プロンプトの日本語化、say のログ）、R2a-2 5ff1b97（読み込み時間）、R2b 52e816a（SPEC-AGENT-002 v2.1）、R2b-2（文書の片付け、この STATUS）
 
 ## 次のチャットへ
 
-- 読む順番: docs\HANDOFF-20261207_R0完了.md → DESIGN.md v0.3 → この STATUS.md → SPEC-AGENT-002 v2.0
+- 読む順番: docs\HANDOFF-20261207_R0完了.md → DESIGN.md v0.4 → この STATUS.md → SPEC-AGENT-002 v2.1
 - やりとりの決まりは HANDOFF §0 のとおり。追加: クリップボード方式では「コピーしたら PowerShell には貼らずに go だけ入力」と案内する。PowerShell 5.1 では -LiteralPath と -Include を一緒に使わない（-Include が効かない）
 - テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。49本 OK が基準
 - 頭の起動: `A:\workspace\companion` で `python server.py`。ブラウザで http://127.0.0.1:8770/ を開く。止めるときは Ctrl+C
@@ -18,7 +18,7 @@
 | config\paths.yaml | 門の対応表（17行） |
 | config\models.yaml | active の1行でモデルを切り替える（既定 glm-4.7-flash。mock も選べる） |
 | config\head.yaml | ポート 8770、state・logs・memory の場所、L1 タイムアウト、LLM の設定 |
-| prompts\system.md | system プロンプト（今は英語。R2 で日本語に書き直す。R3 の比較より前） |
+| prompts\system.md | system プロンプト（日本語。R2a で書き直した。R3 の比較が終わるまで変えない） |
 | gate.py | 門。判定だけを行う |
 | store.py | 一時ファイルからの置き換え、JSONL の追記、approvals.json |
 | turn.py | 毎ターンの並び順、思考の除去 |
@@ -26,7 +26,7 @@
 | head.py | 会話ループ、ツールの実行、承認、失敗の記録、current.json の移行、ジョブ中の順番待ちの入口 |
 | server.py | HTTP と WebSocket（標準ライブラリだけで作った） |
 | console.html | 体（ブラウザ） |
-| tests\ | test_gate 17本、test_core 8本、test_head 13本、test_server 8本 |
+| tests\ | test_gate 17本、test_core 8本、test_head 13本、test_server 8本、test_r2a 3本（計49本） |
 
 ## R1 の完了確認（2026-12-08）
 
@@ -46,7 +46,7 @@
 - ハーネス: R3 で「頭を動かすだけの薄い道具」に作り直す。頭と役割が重なる362行（agent、state、logging_util、mock_mcp、sampling、config）は頭に置き換える。scenario、checks、run.py と prompts\、mock\ は残す。ハーネスは A:\state\current.json と A:\logs に直接書くので、R3 までは動かさない
 - current.json にあった "repo" は、task08 が書き残したものと推測。控えを取ってから、頭の形式で作り直した
 
-## 実装で決めたこと（SPEC-AGENT-002 §15 に書き足し待ち）
+## 実装で決めたこと（SPEC-AGENT-002 v2.1 の §10・§11・§15 に反映済み）
 
 - ツール宣言に path_args を足した（引数名ごとに read、write、delete）
 - 表にない場所は、読むだけでも拒否する。絶対パスでなければ拒否する。宣言の writes にない場所への書き込みも拒否する
@@ -65,7 +65,7 @@
 
 ## R1 で見つかった課題
 
-- say の本文がログに残らない。task12 の「報告がログと一致」に必要なので、R2 で直す
+- （済 R2a）say の本文がログに残らなかった件は、R2a でログに書くようにした
 - 1回目の読み込みが 38.98秒かかった件は、R2a で測り直した（下の「R2a の結果」）。読み込みは毎回約4.4秒で、Plan B の条件（往復15秒超が続く）には当たらない
 - glm は、天気のようにできない依頼に、cannot_do を使わず文章で断った（ないツールは呼んでいない）。task09 はツールを使うことが合格条件なので、R3 で確かめる
 - glm の返事に不自然な日本語があった（「こんにちは！こんにちは、どうしいたしまして。」）。system プロンプトが英語なのも一因かもしれない（推測）。R2 で日本語に書き直し、同じ質問（こんにちは、今日の京都の天気は）で直ったかと、cannot_do を使うかを確かめる。R3 の比較は新しいプロンプトで行う（R5 で変えると比較結果が使えなくなるため）
@@ -94,18 +94,19 @@
 - qwen3.6 の summary.csv が見つからない（フォルダはあり、20ファイル）。R3 で確かめる
 ## R2 でやること
 
-1. say の本文をログに書く
-2. 読み込み時間を何回か測る
+1. （済 R2a）say の本文をログに書く
+2. （済 R2a）読み込み時間を測る（中央値 4.40秒）
 3. tts_svc（10102）と ComfyUI のアダプタ（harness\ui\adapters から移す）
 4. ジョブ（重いジョブの間は LLM を止め、keep_alive=0 でアンロードする）、滞在の3レベル、失敗時の3点報告
-5. CHAR-004 v1.27 から BHV-061〜079 の本文を転記する（CHAR-004 を添付してもらう）
+5. （済 R2b）CHAR-004 v1.27 から BHV-061〜079 の本文を転記する（SPEC-AGENT-002 v2.1 §13）
 6. harness\facilities\ を companion\ に移す
-7. system プロンプトを日本語に書き直し、不自然な日本語と cannot_do の使い方を確かめる（R3 より前に終える）
+7. （済 R2a）system プロンプトを日本語に書き直した。不自然な日本語は直った。cannot_do は使わないまま（R3 で見る）
 8. 完了条件: 画像を1枚生成して報告するまでが、mock と実機の両方で通る
+- 区切り: R2c は3（アダプタ）、R2d は4（ジョブ・滞在・3点報告、帰還演出と初回返事の調整）、R2e は6と8（facilities の移動と完了確認）
 
 ## 書き足し待ち
 
-- SPEC-AGENT-002: §15 に上の「実装で決めたこと」を書き、§11 のイベント表を確定する
+- SPEC-AGENT-002: （済 R2b）v2.1 で §11 のイベント表を確定し、「実装で決めたこと」を §10・§11・§15 に書いた
 - SPEC-BASE-001 v1.1: D1、D3、D4、D5
 
 ## 2026-12-08 R2b 完了（SPEC-AGENT-002 v2.1）
@@ -117,4 +118,4 @@
 - 未決の主なもの: suppressed.json の形（BHV-073 の実装時）、イベントの type 以外の項目表、帰還演出 4.3秒と初回返事最大約14秒の調整（R2d）
 - 作業の注意1: チャットのコピーボタンは Markdown をエスケープする（行頭や記号の前に \ が付き、空行が増える）。長い文書はメモ帳経由で受け取り、書き込み前に戻して確認する
 - 作業の注意2: PowerShell で配列の要素を + でつなぐと、カンマが先に結びついて後ろが捨てられる。複数行は1行ずつ配列で渡す。重複の確認は対象の節の中だけで数える
-- 次: R2c
+- 次: R2c（tts_svc と ComfyUI のアダプタを companion\ に移す。最初に harness\ui\adapters の中身を書き出して確認する）

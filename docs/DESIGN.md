@@ -1,6 +1,6 @@
 # DESIGN — デスクトップAIコンパニオン 設計の地図
 
-- 版：v0.3（2026-12-08）
+- 版：v0.4（2026-12-08）
 - 位置づけ：ARCH-001 の代わり。各文書の役割、構成の判断、仕様と実機のずれの裁定、進め方をまとめる。
 - 原則：詳細は各 SPEC に書く。DESIGN は書き写さず、参照だけする。食い違いがあれば、この文書の §5 の裁定を正とする。
 
@@ -10,12 +10,12 @@
 
 | 文書 | 場所 | 役割 | 状態 |
 |---|---|---|---|
-| DESIGN.md | docs\ | 地図・裁定（この文書） | v0.2 |
-| STATUS.md | docs\ | 今どこまで進んだか（短く） | R1 で作る |
+| DESIGN.md | docs\ | 地図・裁定（この文書） | v0.4 |
+| STATUS.md | docs\ | 今どこまで進んだか（短く） | R1 で作成。段階ごとに更新 |
 | SPEC-BASE-001 | docs\specs\ | 基盤（ドライブ・権限・置き場所・容量） | v1.0。§5 のずれを反映して v1.1 にする |
-| SPEC-AGENT-002 | docs\specs\ | 頭（会話ループ・ツール・門・ジョブ） | v1.0。v2.0 で §8 以降を追加する |
+| SPEC-AGENT-002 | docs\specs\ | 頭（会話ループ・ツール・門・ジョブ） | v2.1（R2b）。v1.0・v2.0 は archive\ |
 | SPEC-MEM-003 | docs\specs\ | 記憶（3層・面談） | 変更なし |
-| SPEC-CHAR-004 | docs\specs\ | 体（描画・演出・UI） | v1.27。ふるまい系（061〜071・073・077〜079）は AGENT-002 v2.0 に移し、ここでは参照だけにする |
+| SPEC-CHAR-004 | docs\specs\ | 体（描画・演出・UI） | v1.27。ふるまい系（061〜071・073・077〜079）は AGENT-002 v2.1 §13 に転記済み。次の版で参照だけにし、誤記（077 の A:\outputs\、056 の A:\statepp_registry.json）も直す |
 | SPEC-CHAR-004A | docs\specs\ | 台本 | 確定は31行。85本は将来の目標 |
 | REF-VRM-001 / REF-VN-005 | docs\specs\ | 参考資料 | — |
 | 議事録・HANDOFF v8・TODO v18・IMPL-*・CHAR-004 v1.22〜1.26・ASSET-INTAKE v0.30 | docs\archive\ | 経緯の記録（凍結） | 書き換えない |
@@ -34,7 +34,7 @@
 
 - 開発中は、頭と体を HTTP＋WebSocket でつなぐ（START-UI.bat と同じやり方）。イベントの形式は R1 で決めて固定し、殻を入れてもイベントの形式は変えない。
 - 殻が入るまでは、L1 の承認は体のボタンで代わりにする（OS 通知は R6 で足す）。
-- 既存の部品（`harness\ui\` の line_engine・commentary・batch_runner・adapters など）は、R1 以降で頭（`A:\workspace\companion\`、まだ作っていない）に移す。
+- 既存の部品（`harness\ui\` の line_engine・commentary・batch_runner・adapters など）は、R2 以降で頭（`A:\workspace\companion\`、R1 で作成）に移す。adapters は R2c で移す。
 
 ## 3. ポート
 
@@ -123,3 +123,4 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 | v0.1 | 2026-12-07 | 草案（チャット内のみ。保存はしていない） |
 | v0.2 | 2026-12-07 | R0 の結果を反映。文書の置き場所、議事録の新旧、実機に合わせた置き場所の表、ずれ D1〜D14 |
 | v0.3 | 2026-12-08 | R1 完了。ポート 8770 を確定、ずれ D15 を追加 |
+| v0.4 | 2026-12-08 | R2b 完了。§1 の文書の状態を更新（AGENT-002 v2.1）、§2 の companion の記述を更新 |
