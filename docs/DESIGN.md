@@ -1,0 +1,123 @@
+# DESIGN — デスクトップAIコンパニオン 設計の地図
+
+- 版：v0.2（2026-12-07）
+- 位置づけ：ARCH-001 の代わり。各文書の役割、構成の判断、仕様と実機のずれの裁定、進め方をまとめる。
+- 原則：詳細は各 SPEC に書く。DESIGN は書き写さず、参照だけする。食い違いがあれば、この文書の §5 の裁定を正とする。
+
+## 1. 文書の役割と置き場所
+
+文書の正は `A:\workspace\docs\`（Git 管理）。AIドライブはチャットに添付するための写しで、新しい版はまず docs\ に保存し、必要なときだけ AIドライブにも置く。
+
+| 文書 | 場所 | 役割 | 状態 |
+|---|---|---|---|
+| DESIGN.md | docs\ | 地図・裁定（この文書） | v0.2 |
+| STATUS.md | docs\ | 今どこまで進んだか（短く） | R1 で作る |
+| SPEC-BASE-001 | docs\specs\ | 基盤（ドライブ・権限・置き場所・容量） | v1.0。§5 のずれを反映して v1.1 にする |
+| SPEC-AGENT-002 | docs\specs\ | 頭（会話ループ・ツール・門・ジョブ） | v1.0。v2.0 で §8 以降を追加する |
+| SPEC-MEM-003 | docs\specs\ | 記憶（3層・面談） | 変更なし |
+| SPEC-CHAR-004 | docs\specs\ | 体（描画・演出・UI） | v1.27。ふるまい系（061〜071・073・077〜079）は AGENT-002 v2.0 に移し、ここでは参照だけにする |
+| SPEC-CHAR-004A | docs\specs\ | 台本 | 確定は31行。85本は将来の目標 |
+| REF-VRM-001 / REF-VN-005 | docs\specs\ | 参考資料 | — |
+| 議事録・HANDOFF v8・TODO v18・IMPL-*・CHAR-004 v1.22〜1.26・ASSET-INTAKE v0.30 | docs\archive\ | 経緯の記録（凍結） | 書き換えない |
+| GPT-SoVITS 日本語UIガイド | docs\guides\ | 手順書 | — |
+
+- 議事録は `議事録_20261206-1647_最新.md` が最新。`_旧.md`（02:40 時点）は、最新版にすべて含まれていることを確認済み（行の差 0）。
+- ARCH-001・TEST-COMFY-001 は名前だけが出てきて、実体がない。今後は参照しない。新しい文書IDは、STATUS.md に書いた時点で有効とする。
+
+## 2. 構成
+
+| 役 | 中身 | いつから |
+|---|---|---|
+| 頭 | Python。唯一の司令塔で、状態ファイルを書くのはここだけ | R1 |
+| 体 | TS/HTML。状態は持たない。最初はブラウザ（console.html）、R6 で shell_v3 にする | R1 |
+| 殻 | Tauri（SPEC-UI-001 で MUST） | R6 |
+
+- 開発中は、頭と体を HTTP＋WebSocket でつなぐ（START-UI.bat と同じやり方）。イベントの形式は R1 で決めて固定し、殻を入れてもイベントの形式は変えない。
+- 殻が入るまでは、L1 の承認は体のボタンで代わりにする（OS 通知は R6 で足す）。
+- 既存の部品（`harness\ui\` の line_engine・commentary・batch_runner・adapters など）は、R1 以降で頭（`A:\workspace\companion\`、まだ作っていない）に移す。
+
+## 3. ポート
+
+| ポート | 用途 | 状態 |
+|---|---|---|
+| 11434 | Ollama（普段のユーザー、Qwen2.5） | 触らない |
+| 11435 | Ollama（AgentUser、`OLLAMA_HOST`） | 確定 |
+| 10101 | AivisSpeech | 確定 |
+| 10102 | tts_svc（`GET /say`、`GET /health`） | 確定 |
+| 10103 | listen.html | 確定 |
+| 9874 / 9880 | GPT-SoVITS WebUI / API | 9880 は未確認 |
+| 8188 | ComfyUI | 確定 |
+| 8199 | measure_comfy.ps1 | 測定用 |
+| 8770 | 頭（HTTP＋WS） | 仮。R1 で確定する |
+
+## 4. 置き場所（実機に合わせた表・ここが正）
+
+議事録の「パスの正」は 12-07 の整理より前のもので、古い。今後はこの表を正とする。
+
+| 対象 | 正の場所 |
+|---|---|
+| Ollama モデル | `A:\models\ollama\`（`OLLAMA_MODELS`） |
+| ComfyUI 本体 | `A:\ComfyUI\` |
+| checkpoint | `A:\ComfyUI\ComfyUI\models\checkpoints\` |
+| 文書 | `A:\workspace\docs\`（specs / archive / guides） |
+| ハーネス（比較テスト） | `A:\workspace\harness\` |
+| 既存UI・部品 | `A:\workspace\harness\ui\` |
+| 起動・音声などのスクリプト | `A:\workspace\scripts\`（START-UI.bat もここ） |
+| 導入用スクリプト | `A:\workspace\setup\` |
+| 台詞データ | `A:\workspace\data\lines.json` |
+| 実測CSV・比較結果 | `A:\workspace\results\`、`harness\results\`（どちらも Git 対象外） |
+| VRM | `harness\ui\screens\` と `screens\assets\vrm\`（同じファイル。Git 対象外） |
+| 面テクスチャ | `A:\workspace\assets\surfaces\`（Git 対象外） |
+| 音声 | `voices\`、`refaudio\`（Git 対象外） |
+| 状態・ログ・記憶 | `A:\state\`、`A:\logs\`、`A:\memory\` |
+| 調達記録 | `A:\inventory.json` |
+| 生成物の出力 | `B:\outputs\` に統一する（今は `B:\comfy-output\`。§5 の D2） |
+| バックアップ | `B:\backup\<yyyyMMdd-HHmm>\` |
+
+Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除外の正は `A:\workspace\.gitignore` と `harness\.gitignore`。
+
+## 5. ずれの裁定
+
+| # | ずれ | 裁定 | いつ直すか |
+|---|---|---|---|
+| D1 | 書き込み先は A:/B: だけのはずが、AivisSpeech のモデルや Miniconda が C:\Users\…\AppData にある | ユーザープロファイルの下は「既知の例外」として BASE-001 に書く。門（gate）では許可しない | v1.1 |
+| D2 | 出力先が仕様では `B:\outputs\`、実機では `B:\comfy-output\` | `B:\outputs\` に統一する | R4 |
+| D3 | モデルの場所が仕様では `A:\models\comfyui\`、実機は ComfyUI の中 | 実機に合わせて BASE-001 を直す | v1.1 |
+| D4 | パスの対応表に voices・tools・refaudio・scripts・setup がない | 追加する。gate.py はこの表だけを読む | R1 の前 |
+| D5 | 調達記録が仕様では JSONL、実機は `inventory.json` | 実機に合わせ、仕様に注記を足す | v1.1 |
+| D6 | B:\backup の実行記録がない | 解消（2026-12-07 21:48 に取得） | 済 |
+| D7 | 検収#3（ジャンクション迂回の拒否）・#6（使用率監視）が未検収 | #3 は門のテスト、#6 は disk イベントで確認する | R1 / R2 |
+| D8 | SPEC-VRAM-001 が Qwen3.6 を名指ししているが、比較の結論は出ていない | 「暫定」と注記する。§7 の未決事項 | R3 |
+| D9 | REF-VRM-001 に実測値がない | vrm_report.py の値を書き写す | R6 |
+| D10 | 議事録 §9 は合成エンジンが Piper、実機は AivisSpeech | AivisSpeech 1.3.x を正とする | — |
+| D11 | 机の高さが 0.72m と 0.748m で食い違っている | 0.748m を正とする | R6 |
+| D12 | 台本が仕様では85本、確定しているのは31行 | 31行を正、85本は将来の目標とする | — |
+| D13 | ワークフロー名は `sd15_txt2img.json` だが、実測は SDXL | 中身を確認して名前を直す | R4 |
+| D14 | 議事録「パスの正」と実際の置き場所が違う（scripts\・setup\ に移動済み） | §4 を正とする。議事録は凍結したまま | 済 |
+
+## 6. 進め方（リビルドの段階）
+
+| 段階 | 内容 | 終わったといえる条件 |
+|---|---|---|
+| R0 保全 | バックアップ・文書の整理・Git | 済（73384b4、GitHub 同期済み） |
+| R1 頭の骨格 | 会話ループ、状態とログ、門（最小版）、console.html、イベント形式の固定 | console から話しかけると、Ollama 11435 の返事が say イベントで返る。門のテストが通る |
+| R2 道具をつなぐ | tts_svc・ComfyUI のアダプタ、ジョブ、滞在3レベル、失敗時の3点報告 | 画像を1枚生成して報告するまでが、mock と実機の両方で通る |
+| R3 司令塔の確定 | 段階1の課題バグ（task05/06）を直し、3モデルを再比較する | 採用モデルが DESIGN に書かれる |
+| R4 実ジョブ | 軸4（task12〜14）、出力先の統一、ワークフローの整理 | task12 が実 ComfyUI で通る |
+| R5 記憶 | profile・projects・面談 | 面談を1回やって Git にコミットされる |
+| R6 体 | shell_v3 と接続、Tauri、描画をエージェントで埋める | 7時刻すべて PASS のまま、頭とつながって動く |
+
+## 7. 未決事項
+
+- 司令塔モデル。暫定の比較結果（モック12本、2026-12-03）：gemma4_26b は 9/18、glm-4.7-flash は 11/18（最大約25秒）、qwen3.6 は 11/18（60秒超のターン9回、最大約222秒）。3モデルとも task05/06 で落ちるため、課題側のバグを直してから決める。どのモデルも `presence_penalty` などが効いていない（Ollama の制約）点も考慮する。
+- 頭のポート 8770 の確定（R1）。
+- GPT-SoVITS API 9880 の確認。
+- 自分から話しかける条件の数値。
+- 段ボールの中身一覧UI（議事録 §11 から引き継ぎ）。
+
+## 8. 更新履歴
+
+| 版 | 日付 | 内容 |
+|---|---|---|
+| v0.1 | 2026-12-07 | 草案（チャット内のみ。保存はしていない） |
+| v0.2 | 2026-12-07 | R0 の結果を反映。文書の置き場所、議事録の新旧、実機に合わせた置き場所の表、ずれ D1〜D14 |
