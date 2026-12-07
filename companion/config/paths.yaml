@@ -1,0 +1,26 @@
+# paths.yaml - gate path table
+# Source: SPEC-BASE-001 SPEC-DIR-003 + DESIGN D2/D3/D4 (2026-12-07)
+# gate.py reads only this file. Longest matching prefix wins.
+# write: L0 | L1 | L2 | head_only | read_only
+# Not listed (incl. AppData): deny (SPEC-SEC-020-1)
+version: 1
+rules:
+  delete_min_level: L1
+paths:
+  - {name: MODELS_OLLAMA,    path: 'A:\models\ollama\',          write: L1}
+  - {name: COMFYUI_HOME,     path: 'A:\ComfyUI\',                write: L1}
+  - {name: MODELS_COMFYUI,   path: 'A:\ComfyUI\ComfyUI\models\', write: L1}
+  - {name: WORKSPACE,        path: 'A:\workspace\',              write: L0}
+  - {name: VOICES,           path: 'A:\workspace\voices\',       write: L0}
+  - {name: REFAUDIO,         path: 'A:\workspace\refaudio\',     write: L1}
+  - {name: TOOLS,            path: 'A:\workspace\tools\',        write: L1}
+  - {name: SCRIPTS,          path: 'A:\workspace\scripts\',      write: L0}
+  - {name: SETUP,            path: 'A:\workspace\setup\',        write: L0}
+  - {name: STATE,            path: 'A:\state\',                  write: head_only}
+  - {name: LOGS,             path: 'A:\logs\',                   write: head_only}
+  - {name: MEMORY,           path: 'A:\memory\',                 write: L0}
+  - {name: INVENTORY,        path: 'A:\inventory.json',          write: head_only}
+  - {name: OUTPUTS,          path: 'B:\outputs\',                write: L0}
+  - {name: COMFY_OUTPUT_OLD, path: 'B:\comfy-output\',           write: read_only}
+  - {name: QUARANTINE,       path: 'B:\quarantine\',             write: L1}
+  - {name: BACKUP,           path: 'B:\backup\',                 write: head_only}
