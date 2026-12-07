@@ -32,6 +32,14 @@ SUMMARY_COLUMNS = ["task_id", "axis", "runs", "pass_count", "pass_rate", "sampli
                    "avg_think_tokens", "notes"]
 
 
+def safe_model_name(model: str) -> str:
+    """モデル名（例: gemma4:26b）をWindowsのディレクトリ名に安全化する（v1.0）。
+    禁止文字（: \\ / * ? " < > |）を _ に置換する。"""
+    for ch in ':\\/*?"<>|':
+        model = model.replace(ch, "_")
+    return model.strip()
+
+
 def parse_args():
     p = argparse.ArgumentParser(description="companion comparison harness")
     p.add_argument("--model", required=True, help="ollama model name (e.g. qwen3.6)")
@@ -48,7 +56,7 @@ def parse_args():
 
 def run_task(model: str, task: dict, runs: int) -> dict:
     """1課題を runs 回実行して合否を数える。"""
-    out_dir = os.path.join(config.DIR_RESULTS, model)
+    out_dir = os.path.join(config.DIR_RESULTS, safe_model_name(model))
     recs = []
     pass_count = 0
     judge_vals = []
@@ -100,7 +108,7 @@ def main():
         with open(sum_path, "r", encoding="utf-8") as f:
             rows = list(csv.DictReader(f))
         args.tasks = ",".join(r["task_id"] for r in rows if r["pass_rate"] in ("", "0.0"))
-        args.model = os.path.basename(args.resume)
+        args.model = os.path.basename(args.resume)  # ディレクトリ名は safe 名（_ 区切り）
         print(f"[resume] retry: {args.tasks}")
 
     tasks = scenario.load_all()
@@ -108,7 +116,8 @@ def main():
         wanted = {t.strip() for t in args.tasks.split(",") if t.strip()}
         tasks = [t for t in tasks if t["id"] in wanted]
 
-    out_dir = os.path.join(config.DIR_RESULTS, args.model)
+    model_dir = safe_model_name(args.model)
+    out_dir = os.path.join(config.DIR_RESULTS, model_dir)
     os.makedirs(out_dir, exist_ok=True)
     summary_rows = []
 
