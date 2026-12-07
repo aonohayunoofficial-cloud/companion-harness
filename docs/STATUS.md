@@ -119,3 +119,19 @@
 - 作業の注意1: チャットのコピーボタンは Markdown をエスケープする（行頭や記号の前に \ が付き、空行が増える）。長い文書はメモ帳経由で受け取り、書き込み前に戻して確認する
 - 作業の注意2: PowerShell で配列の要素を + でつなぐと、カンマが先に結びついて後ろが捨てられる。複数行は1行ずつ配列で渡す。重複の確認は対象の節の中だけで数える
 - 次: R2c（tts_svc と ComfyUI のアダプタを companion\ に移す。最初に harness\ui\adapters の中身を書き出して確認する）
+
+## 2026-12-08 R2c-1 調査完了（画像生成ツールの方針）
+
+- 音声は応答を話す固定処理で、ツールにしない。ComfyUI はツールにする
+- ツールは4つ: comfy_search_models（L0）、comfy_list_models（L0）、comfy_generate（L0、書き込み先 B:\outputs\）、comfy_download_model（L1 承認、直前の検索の候補番号だけ、URL は受け付けない）
+- D16（案）: モデルの配布元は Hugging Face と Civitai の API だけ。DESIGN §5 への記入はあとで行う
+- SPEC-GATE-006（案）: 外部の文章を LLM に読ませない。使う欄だけを拾って組み立て直す。LLM に渡すのは候補番号・ベースモデル・権利の印・大きさ（fp16 版）・ダウンロード数・高評価数だけ
+- 名前と見本画像は画面のカードだけに出し、LLM には渡さない。名前は textContent で出す（HTML として扱わない）
+- 見本画像: nsfwLevel=1・type=image・minor=false・poi=false のものだけ。width=320 の縮小版を最大3枚、300KB 以下、種類は先頭のバイトで判定。頭のメモリだけに置き、/preview/Cn/k から配る。console.html は CSP で img-src 'self'
+- 候補から外すもの: モデルの minor か poi が true、gated、有料・先行公開、safetensors 以外、SDXL 系以外
+- 接続先は https の civitai.com、civitai-delivery-worker-prod.*.r2.cloudflarestorage.com、image.civitai.com、huggingface.co だけ。Hugging Face の転送先のホストは未確認（R2c-2 の最初に調べる）。一覧にない転送先は拒否する
+- 頭は HTML を受け取らない（Content-Type が JSON か画像以外なら捨てる）。PowerShell の Invoke-WebRequest には -UseBasicParsing を付ける
+- ダウンロードの流れ: fp16 を既定にする → B:\quarantine\ → sha256 照合・safetensors ヘッダー確認・Civitai の検査が Success・大きさの一致 → models\checkpoints\ → inventory.json に追記
+- 調べて分かったこと: Civitai のダウンロードは 307 転送でトークン不要。rating は空なので thumbsUp を使う。検索結果に meta の欄はない（hasMeta の印だけ）。URL の拡張子は当てにならない
+- 残るリスク: 健全度と権利の印は Civitai の申告で、間違っていることがある。権利の印は目安で、承認はユーザーが行う
+- 次: v2.1 §10 へ記入する（v2.1 を添付してもらう）→ R2c-2 の実装
