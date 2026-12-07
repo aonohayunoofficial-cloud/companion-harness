@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>アバター差し替え — HARNESS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --console:#171A1C; --plate:#1F2427; --plate-2:#252B2F; --line:#333B3F;
+  --chalk:#EAE6DC; --dim:#8C979B; --faint:#6E797D;
+  --amber:#E9A13B; --ok:#7FA98A; --block:#C4553F;
+  --sans:"Zen Kaku Gothic New","Yu Gothic UI","Hiragino Sans",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--console);color:var(--chalk);font-family:var(--sans);
+  font-size:14px;line-height:1.65;letter-spacing:.01em;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1560px;margin:0 auto;padding:0 24px 44px}
+.kicker{font-family:var(--mono);font-size:10.5px;letter-spacing:.18em;color:var(--faint);text-transform:uppercase}
+
+/* header */
+.strip{display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap;padding:20px 0 16px;border-bottom:1px solid var(--line)}
+.strip h1{margin:2px 0 0;font-size:21px;font-weight:700;letter-spacing:.03em;line-height:1.3}
+.strip .sub{margin:3px 0 0;color:var(--dim);font-size:12.5px}
+.strip .right{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pill{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:11.5px;
+  color:var(--dim);display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.pill b{color:var(--chalk);font-weight:600}
+.pill .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:none}
+.pill.amber{border-color:rgba(233,161,59,.45);color:var(--amber)}
+.pill.amber .dot{background:var(--amber)}
+
+/* grid */
+.grid{display:grid;grid-template-columns:264px minmax(0,1fr) 396px;gap:18px;padding-top:20px;align-items:start}
+@media(max-width:1320px){.grid{grid-template-columns:minmax(0,1fr) 380px}.rail{display:none}}
+@media(max-width:920px){.grid{grid-template-columns:minmax(0,1fr)}.booth{order:3}}
+.plate{background:var(--plate);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.hd{display:flex;justify-content:space-between;align-items:baseline;gap:10px;
+  padding:13px 16px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.012)}
+.hd h2{margin:0;font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.16em;color:var(--dim)}
+.hd .n{font-family:var(--mono);font-size:10.5px;color:var(--faint)}
+.pad{padding:14px 16px}
+
+/* rail */
+.steps{padding:6px 16px 10px}
+.step{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;padding:9px 0;
+  border-bottom:1px dashed rgba(51,59,63,.75)}
+.step:last-child{border-bottom:0}
+.step .num{font-family:var(--mono);font-size:11px;color:var(--faint);padding-top:2px}
+.step .lb{font-size:13px;color:var(--dim)}
+.step small{display:block;font-size:11px;color:var(--faint);line-height:1.5}
+.step.on .num{color:var(--amber)}
+.step.on .lb{color:var(--chalk)}
+.rail .card{border-top:1px solid var(--line);padding:13px 16px}
+.rail .card .nm{font-size:14px;font-weight:500;margin:2px 0 2px;overflow-wrap:anywhere}
+.rail .card .f{font-family:var(--mono);font-size:10.5px;color:var(--faint);overflow-wrap:anywhere}
+.rail .kvs{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:11px}
+.rail .kvs div{background:var(--plate-2);border:1px solid var(--line);border-radius:7px;padding:6px 8px}
+.rail .kvs dt{font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--faint)}
+.rail .kvs dd{margin:0;font-family:var(--mono);font-size:12px}
+
+/* dropzone + list */
+.drop{margin:13px 14px;padding:15px 14px;border:1px dashed var(--line);border-radius:10px;
+  text-align:center;color:var(--dim);font-size:12.5px;transition:.15s;cursor:default}
+.drop b{color:var(--chalk);font-weight:500}
+.drop .mono{font-family:var(--mono);font-size:10.5px;color:var(--faint);display:block;margin-top:4px;overflow-wrap:anywhere}
+.drop.drag{border-color:var(--amber);background:rgba(233,161,59,.07)}
+.av{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:12px;align-items:center;
+  padding:10px 14px;border-top:1px solid var(--line);cursor:pointer;transition:background .12s}
+.av:hover{background:var(--plate-2)}
+.av.sel{background:linear-gradient(90deg,rgba(233,161,59,.10),rgba(233,161,59,0));box-shadow:inset 2px 0 0 var(--amber)}
+.thumb{width:38px;height:38px;border-radius:9px;border:1px solid var(--line);display:grid;place-items:center;
+  font-family:var(--mono);font-size:13px;color:var(--dim);
+  background:radial-gradient(circle at 34% 26%,#3A4448 0%,#252B2F 70%)}
+.av.bad .thumb{color:var(--block);border-color:rgba(196,85,63,.45)}
+.nmt{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{font-family:var(--mono);font-size:10.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tags{display:flex;gap:5px;margin-top:4px;flex-wrap:wrap}
+.tag{font-family:var(--mono);font-size:9.5px;letter-spacing:.05em;padding:1px 6px;border-radius:3px;
+  border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+.tag.cur{background:var(--amber);color:#1A1A1A;border-color:transparent;font-weight:500}
+.tag.dft{border-color:rgba(127,169,138,.5);color:var(--ok)}
+.tag.bad{color:var(--block);border-color:rgba(196,85,63,.5)}
+.tag.warn{color:var(--amber);border-color:rgba(233,161,59,.4)}
+
+/* detail */
+.dsec{padding:13px 16px;border-bottom:1px solid var(--line)}
+.dsec:last-child{border-bottom:0}
+.dsec .lh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}
+.dsec .lh span{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--faint)}
+.sum{font-size:13px;color:var(--chalk);margin:0 0 8px;overflow-wrap:anywhere}
+.sum.bad{color:#E4A091}
+.fnd{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;padding:7px 0;
+  border-bottom:1px dashed rgba(51,59,63,.7);font-size:12.5px;line-height:1.55;color:var(--dim)}
+.fnd:last-child{border-bottom:0}
+.fnd .mk{font-family:var(--mono);font-size:10.5px;padding-top:2px}
+.fnd.blk .mk{color:var(--block)}
+.fnd.wrn .mk{color:var(--amber)}
+.lic{display:grid;gap:7px}
+.fld{display:grid;grid-template-columns:88px minmax(0,1fr);gap:8px;align-items:center}
+.fld label{font-family:var(--mono);font-size:10px;color:var(--faint);letter-spacing:.04em}
+input{width:100%;min-width:0;background:#15191B;border:1px solid var(--line);border-radius:6px;
+  color:var(--chalk);font-family:var(--sans);font-size:12.5px;padding:6px 8px}
+input:focus{outline:none;border-color:var(--amber)}
+input.miss{border-color:rgba(196,85,63,.7)}
+.hint{font-size:11.5px;color:var(--faint);margin:8px 0 0;line-height:1.55}
+.hint.bad{color:#D98C7A}
+
+/* booth */
+.view{position:relative;height:296px;border-radius:9px;border:1px solid var(--line);overflow:hidden;
+  background:radial-gradient(circle at 50% 36%,#2A3236 0%,#1B1F21 62%,#15191B 100%);
+  display:grid;place-items:center;perspective:820px;margin:14px 14px 0}
+.view:after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.30;
+  background:repeating-linear-gradient(0deg,transparent 0 3px,rgba(0,0,0,.18) 3px 4px)}
+.view .tagmode{position:absolute;left:9px;top:8px;font-family:var(--mono);font-size:9px;
+  letter-spacing:.12em;color:var(--faint);border:1px solid var(--line);border-radius:3px;padding:1px 5px;background:rgba(21,25,27,.7)}
+.turn{transform:rotateY(var(--ry,0deg));transition:transform .18s ease-out;transform-style:preserve-3d}
+.turn.idle{animation:sway 3.4s ease-in-out infinite}
+@keyframes sway{0%,100%{transform:translateY(0) rotateY(var(--ry,0deg))}
+  50%{transform:translateY(-4px) rotateY(var(--ry,0deg))}}
+.fig{width:186px;height:224px;filter:drop-shadow(0 14px 20px rgba(0,0,0,.5));display:block}
+.fig .torso{fill:#3F4A4E}
+.fig .neck{fill:#B7AB9A}
+.fig .head{fill:#CBBFAE}
+.fig .hair{fill:#39413F}
+.fig .eye{fill:#22282A;transform-box:fill-box;transform-origin:center;transition:transform .12s}
+.fig .mouth{fill:#7A3F38;transform-box:fill-box;transform-origin:center;transition:transform .12s}
+.fig.blink .eye{transform:scaleY(.12)}
+.fig.aa .mouth{transform:scale(1,2.7)}
+.fig.joy .mouth{transform:scale(1.45,.9) translateY(1px)}
+.fig.joy .eye{transform:scaleY(.62)}
+.fig .ground{fill:rgba(0,0,0,.38)}
+.exprs{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;padding:11px 14px 0}
+.chip{appearance:none;border:1px solid var(--line);background:var(--plate-2);color:var(--dim);
+  border-radius:7px;padding:7px 4px;font-family:var(--sans);font-size:12px;cursor:pointer}
+.chip:hover{color:var(--chalk);border-color:var(--faint)}
+.chip.on{border-color:var(--amber);color:var(--amber);background:rgba(233,161,59,.08)}
+.chip small{display:block;font-family:var(--mono);font-size:9px;color:var(--faint);letter-spacing:.04em}
+.rot{display:flex;align-items:center;gap:9px;padding:11px 14px 0}
+.rot label{font-family:var(--mono);font-size:10px;color:var(--faint);white-space:nowrap}
+input[type=range]{-webkit-appearance:none;appearance:none;height:3px;background:var(--line);
+  border-radius:2px;padding:0;border:0}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+  background:var(--amber);border:2px solid var(--plate);cursor:pointer}
+.meta{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:12px 14px 0}
+.kv{background:var(--plate-2);border:1px solid var(--line);border-radius:7px;padding:7px 9px;min-width:0}
+.kv dt{font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--faint)}
+.kv dd{margin:0;font-family:var(--mono);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acts{display:grid;gap:7px;padding:12px 14px 0}
+.btn{appearance:none;border:1px solid var(--line);background:var(--plate-2);color:var(--chalk);
+  font-family:var(--sans);font-size:13px;padding:9px 12px;border-radius:8px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:8px;transition:.12s}
+.btn:hover{border-color:var(--faint)}
+.btn.pri{background:var(--amber);border-color:transparent;color:#1A1A1A;font-weight:700}
+.btn.pri:hover{filter:brightness(1.06)}
+.btn .k{font-family:var(--mono);font-size:10px;font-weight:400;opacity:.7}
+.gens{padding:12px 14px 4px}
+.gens .gh{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--faint);margin-bottom:6px}
+.glist{display:grid;gap:5px}
+.gc{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:8px;align-items:center;
+  background:var(--plate-2);border:1px solid var(--line);border-radius:7px;padding:6px 8px;
+  cursor:pointer;font-size:12px;text-align:left;color:var(--dim);min-width:0}
+.gc:hover{border-color:var(--faint)}
+.gc.cur{border-color:rgba(233,161,59,.6);color:var(--chalk)}
+.gc .g{font-family:var(--mono);font-size:10px;color:var(--faint);white-space:nowrap}
+.gc .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.gc .rs{font-family:var(--mono);font-size:9px;color:var(--faint)}
+.note{padding:10px 14px 14px;font-size:11px;color:var(--faint);line-height:1.6}
+.note b{color:var(--dim);font-weight:500}
+
+/* toast */
+.toast{position:fixed;right:24px;bottom:24px;width:min(430px,calc(100vw - 48px));
+  background:#20262A;border:1px solid var(--line);border-left:3px solid var(--ok);border-radius:10px;
+  padding:13px 15px;box-shadow:0 18px 44px rgba(0,0,0,.55);opacity:0;transform:translateY(10px);
+  pointer-events:none;transition:.18s;z-index:20}
+.toast.show{opacity:1;transform:none}
+.toast.err{border-left-color:var(--block)}
+.toast b{display:block;font-size:13px;margin-bottom:3px}
+.toast p{margin:0;font-size:12px;color:var(--dim);line-height:1.55}
+.toast .nx{margin-top:6px;font-size:12px;color:var(--chalk)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="strip">
+    <div>
+      <div class="kicker">Harness / Avatar</div>
+      <h1>アバター差し替え</h1>
+      <p class="sub">VRMを入れ替えても、状態・モーション名・カメラ高さは保つ</p>
+    </div>
+    <div class="right">
+      <span class="pill"><span class="dot"></span>再起動なし</span>
+      <span class="pill"><span class="dot"></span>状態を保持</span>
+      <span class="pill amber"><span class="dot"></span>適用中 <b id="curName">—</b></span>
+    </div>
+  </header>
+
+  <main class="grid">
+
+    <aside class="rail plate">
+      <div class="hd"><h2>SIGNAL PATH</h2><span class="n">4 steps</span></div>
+      <div class="steps">
+        <div class="step" data-step="1"><div class="num">01</div><div><div class="lb">選ぶ</div><small>登録済みから選ぶ／VRMを落とす</small></div></div>
+        <div class="step" data-step="2"><div class="num">02</div><div><div class="lb">検査</div><small>骨格15・表情3・ポリゴン・版</small></div></div>
+        <div class="step" data-step="3"><div class="num">03</div><div><div class="lb">見る</div><small>回転・瞬き・口パク・笑顔</small></div></div>
+        <div class="step" data-step="4"><div class="num">04</div><div><div class="lb">適用</div><small>世代を残して切り替える</small></div></div>
+      </div>
+      <div class="card">
+        <div class="kicker">Current</div>
+        <div class="nm" id="railName">—</div>
+        <div class="f" id="railFile">未適用</div>
+        <dl class="kvs" style="margin:11px 0 0">
+          <div><dt>VRM</dt><dd id="railVer">—</dd></div>
+          <div><dt>POLY</dt><dd id="railPoly">—</dd></div>
+          <div><dt>BONES</dt><dd id="railBones">—</dd></div>
+          <div><dt>EXPR</dt><dd id="railExpr">—</dd></div>
+        </dl>
+      </div>
+    </aside>
+
+    <section class="stage plate">
+      <div class="hd"><h2>AVATARS</h2><span class="n" id="listCount">0 体</span></div>
+      <div class="drop" id="drop">
+        <b>.vrm をここに落とす</b> か、ファイルを選ぶ
+        <span class="mono">A:\workspace\avatars\objects\ へコピーして登録（元ファイルは動かさない）</span>
+      </div>
+      <div id="list"></div>
+
+      <div id="detail">
+        <div class="dsec" id="dSecCheck">
+          <div class="lh"><span>INSPECTION</span><span id="chkBadge" class="kicker">—</span></div>
+          <p class="sum" id="chkSum">—</p>
+          <div id="findings"></div>
+        </div>
+        <div class="dsec">
+          <div class="lh"><span>LICENSE / INVENTORY</span><span class="kicker" id="licState">—</span></div>
+          <div class="lic">
+            <div class="fld"><label for="l-url">出典URL</label><input id="l-url" spellcheck="false" placeholder="https://…"></div>
+            <div class="fld"><label for="l-type">ライセンス</label><input id="l-type" spellcheck="false" placeholder="CC0相当 / 個人利用可 など"></div>
+            <div class="fld"><label for="l-date">取得日</label><input id="l-date" spellcheck="false" placeholder="2026-12-04"></div>
+          </div>
+          <p class="hint" id="licHint">未入力でも登録はできます。ただし既定キャラにはできません。</p>
+        </div>
+      </div>
+    </section>
+
+    <aside class="booth plate">
+      <div class="hd"><h2>PREVIEW</h2><span class="n">模式図</span></div>
+
+      <div class="view">
+        <span class="tagmode">3D MOCK</span>
+        <div class="turn idle" id="turn">
+          <svg class="fig" id="fig" viewBox="0 0 200 240" role="img" aria-label="アバターの模式図">
+            <ellipse class="ground" cx="100" cy="228" rx="60" ry="8"/>
+            <path class="torso" d="M100 134c-35 0-59 22-65 53l-4 27h138l-4-27c-6-31-30-53-65-53z"/>
+            <path class="neck" d="M88 116h24v20c0 7-24 7-24 0z"/>
+            <ellipse class="head" cx="100" cy="82" rx="40" ry="46"/>
+            <path class="hair" d="M60 78c0-31 18-48 40-48s40 17 40 48c0 9-3 15-7 12-1-16-8-27-15-31-11 12-33 14-48 8-3 6-5 15-6 15-3 5-4-4-4-4z"/>
+            <ellipse class="eye" cx="84" cy="86" rx="6" ry="7.5"/>
+            <ellipse class="eye" cx="116" cy="86" rx="6" ry="7.5"/>
+            <ellipse class="mouth" cx="100" cy="108" rx="9" ry="3"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="exprs">
+        <button class="chip" data-expr="blink">瞬き<small>blink</small></button>
+        <button class="chip" data-expr="aa">口パク<small>aa</small></button>
+        <button class="chip" data-expr="joy">笑顔<small>joy</small></button>
+      </div>
+      <div class="rot">
+        <label for="ry">回転</label>
+        <input type="range" id="ry" min="-32" max="32" value="0">
+        <span class="kicker" id="ryv" style="min-width:34px;text-align:right">0°</span>
+      </div>
+
+      <div class="meta">
+        <div class="kv"><dt>SCALE</dt><dd id="mScale">×1.00</dd></div>
+        <div class="kv"><dt>STATE</dt><dd id="mState">待機中</dd></div>
+      </div>
+
+      <div class="acts">
+        <button class="btn pri" id="btnApply">このアバターを適用 <span class="k">状態を保つ</span></button>
+        <button class="btn" id="btnDefault">既定キャラにする <span class="k">起動時</span></button>
+      </div>
+
+      <div class="gens">
+        <div class="gh">GENERATIONS / 直近3体</div>
+        <div class="glist" id="glist"></div>
+      </div>
+      <div class="note">
+        プレビューは<b>模式図</b>です。実機は three-vrm の3Dで、同じ場所に回転・表情・待機モーションを出します。<br>
+        検査は three-vrm の実測、判定は <b>avatar_registry.inspect()</b> が行います（同じ規則）。
+      </div>
+    </aside>
+
+  </main>
+</div>
+
+<div class="toast" id="toast"><b id="tTitle"></b><p id="tWhy"></p><div class="nx" id="tNext"></div></div>
+
+<script>
+/* 実機では avatar_registry.inspect() を IPC で呼ぶ。ここは同じ規則の写し。 */
+const LIM = { polyWarn: 120000, polyBlock: 300000, tol: 0.10, ref: 1.45 };
+const EXPR_LABEL = { blink: '瞬き(blink)', aa: '口パク(aa)', joy: '笑顔(joy/happy)' };
+
+const state = {
+  sel: 'a1',
+  current: 'a1',
+  defaultId: 'a1',
+  expr: '',
+  gens: [
+    { g: 'v0003', id: 'a1', reason: '適用', state: '待機中' },
+    { g: 'v0002', id: 'a2', reason: '適用', state: '待機中' },
+    { g: 'v0001', id: 'a1', reason: '適用', state: '待機中' }
+  ],
+  counter: 3
+};
+
+const A = [
+  { id:'a1', name:'AvatarSample A', file:'objects/vrm-0a1c9f.vrm', ver:'1.0', poly:78000, h:1.45,
+    missingBones:[], missingExpr:[], note:'本線',
+    lic:{ url:'https://vroid.com/en/studio/sample', type:'CC0相当（VRoidサンプル）', date:'2026-12-02' } },
+  { id:'a2', name:'AvatarSample B', file:'objects/vrm-7be214.vrm', ver:'1.0', poly:96000, h:1.58,
+    missingBones:[], missingExpr:[], note:'背高',
+    lic:{ url:'https://vroid.com/en/studio/sample', type:'CC0相当（VRoidサンプル）', date:'2026-12-02' } },
+  { id:'a3', name:'生成VRM（試作）', file:'objects/vrm-c31d80.vrm', ver:'1.0', poly:246000, h:1.72,
+    missingBones:[], missingExpr:[], note:'Hunyuan3D',
+    lic:{ url:'', type:'自作（生成）', date:'2026-12-03' } },
+  { id:'a4', name:'手元のVRM（壊れ）', file:'objects/vrm-9f04aa.vrm', ver:'0.x', poly:64000, h:1.40,
+    missingBones:['leftHand'], missingExpr:['blink'], note:'検証用',
+    lic:{ url:'https://example.com/asset', type:'個人利用可', date:'2026-12-04' } }
+];
+
+function inspect(a) {
+  const f = [];
+  if (a.missingBones.length) {
+    f.push({ level:'block', message:`Humanoid ボーンが${a.missingBones.length}本足りません: ${a.missingBones.join(' / ')}` });
+  }
+  if (a.missingExpr.length) {
+    f.push({ level:'block', message:'表情が足りません: ' + a.missingExpr.map(k => EXPR_LABEL[k]).join(' / ') });
+  }
+  if (a.poly > LIM.polyBlock) {
+    f.push({ level:'block', message:`ポリゴンが多すぎます（${a.poly.toLocaleString()}）。${LIM.polyBlock.toLocaleString()} 以下に` });
+  } else if (a.poly > LIM.polyWarn) {
+    f.push({ level:'warn', message:`ポリゴン多め（${a.poly.toLocaleString()}）。背景と合わせてVRAMを確認` });
+  }
+  if (!['0.x','1.0'].includes(a.ver)) {
+    f.push({ level:'warn', message:`VRM版が判定できません（${a.ver}）。0.x か 1.0 か確認` });
+  }
+  let scale = 1;
+  if (!a.h) {
+    f.push({ level:'warn', message:'身長が取れません。カメラのルックアットで合わせます' });
+  } else {
+    scale = LIM.ref / a.h;
+    const gap = a.h / LIM.ref - 1;
+    if (Math.abs(gap) > LIM.tol) {
+      f.push({ level:'warn', message:`身長差 ${gap >= 0 ? '+' : ''}${Math.round(gap * 100)}%。自動で ${scale.toFixed(2)} 倍に補正（±10%超は要確認）` });
+    }
+  }
+  return { f, blocks: f.filter(x => x.level === 'block'), warnings: f.filter(x => x.level === 'warn'), ok: !f.some(x => x.level === 'block'), scale };
+}
+
+const byId = id => A.find(a => a.id === id);
+const licMissing = a => ['url','type','date'].filter(k => !String(a.lic[k] || '').trim());
+const licLabel = k => ({ url:'出典URL', type:'ライセンス種別', date:'取得日' }[k]);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function toast(kind, title, why, next) {
+  const t = document.getElementById('toast');
+  t.className = 'toast show' + (kind === 'err' ? ' err' : '');
+  document.getElementById('tTitle').textContent = title;
+  document.getElementById('tWhy').textContent = why || '';
+  document.getElementById('tNext').textContent = next || '';
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { t.className = 'toast' + (kind === 'err' ? ' err' : ''); }, 5200);
+}
+
+function renderList() {
+  const list = document.getElementById('list');
+  list.innerHTML = A.map(a => {
+    const r = inspect(a);
+    const tags = [];
+    if (a.id === state.current) tags.push('<span class="tag cur">適用中</span>');
+    if (a.id === state.defaultId) tags.push('<span class="tag dft">既定</span>');
+    if (!r.ok) tags.push('<span class="tag bad">テスト用</span>');
+    if (licMissing(a).length) tags.push('<span class="tag warn">要記録</span>');
+    if (r.warnings.length && r.ok) tags.push('<span class="tag warn">注意 ' + r.warnings.length + '</span>');
+    return `<div class="av ${a.id === state.sel ? 'sel' : ''} ${r.ok ? '' : 'bad'}" data-id="${a.id}" tabindex="0">
+      <div class="thumb">${esc(a.name.slice(0, 1))}</div>
+      <div>
+        <div class="nmt">${esc(a.name)}</div>
+        <div class="sub">VRM ${esc(a.ver)} · ${(a.poly / 1000).toFixed(0)}k poly · ${a.h.toFixed(2)}m</div>
+        <div class="tags">${tags.join('')}</div>
+      </div>
+      <div class="kicker" style="font-size:10px">${a.id === state.sel ? '▸' : ''}</div>
+    </div>`;
+  }).join('');
+  document.getElementById('listCount').textContent = A.length + ' 体';
+  list.querySelectorAll('.av').forEach(el => {
+    el.addEventListener('click', () => select(el.dataset.id));
+    el.addEventListener('keydown', e => { if (e.key === 'Enter') select(el.dataset.id); });
+  });
+}
+
+function select(id) {
+  state.sel = id;
+  const a = byId(id);
+  document.getElementById('l-url').value = a.lic.url;
+  document.getElementById('l-type').value = a.lic.type;
+  document.getElementById('l-date').value = a.lic.date;
+  renderList(); renderDetail(); renderBooth(); renderRail();
+}
+
+function renderDetail() {
+  const a = byId(state.sel);
+  const r = inspect(a);
+  const sum = document.getElementById('chkSum');
+  sum.textContent = r.ok
+    ? `検査OK（${(a.poly / 1000).toFixed(0)}千ポリゴン / VRM ${a.ver} / 身長 ${a.h.toFixed(2)}m）`
+    : r.blocks[0].message;
+  sum.className = 'sum' + (r.ok ? '' : ' bad');
+  document.getElementById('chkBadge').textContent = r.ok ? 'PASS' : 'BLOCK';
+  document.getElementById('chkBadge').style.color = r.ok ? 'var(--ok)' : 'var(--block)';
+
+  document.getElementById('findings').innerHTML = r.f.length
+    ? r.f.map(f => `<div class="fnd ${f.level === 'block' ? 'blk' : 'wrn'}">
+        <span class="mk">${f.level === 'block' ? '✕' : '!'}</span><span>${esc(f.message)}</span></div>`).join('')
+    : '<div class="fnd"><span class="mk" style="color:var(--ok)">✓</span><span>指摘なし。骨格15本・表情3種・ポリゴンとも基準内。</span></div>';
+
+  const miss = licMissing(a);
+  ['url','type','date'].forEach(k => {
+    document.getElementById('l-' + k).classList.toggle('miss', miss.includes(k));
+  });
+  const hint = document.getElementById('licHint');
+  hint.textContent = miss.length
+    ? '未入力: ' + miss.map(licLabel).join(' / ') + ' — このままでは既定キャラにできません。'
+    : '記録済み。INVENTORY へ転記できる状態です。';
+  hint.className = 'hint' + (miss.length ? ' bad' : '');
+  document.getElementById('licState').textContent = miss.length ? 'INCOMPLETE' : 'RECORDED';
+  document.getElementById('licState').style.color = miss.length ? 'var(--amber)' : 'var(--ok)';
+}
+
+function renderBooth() {
+  const a = byId(state.sel);
+  const r = inspect(a);
+  document.getElementById('mScale').textContent = '×' + r.scale.toFixed(2);
+  document.getElementById('mState').textContent = '待機中';
+}
+
+function renderRail() {
+  const cur = byId(state.current);
+  const cr = inspect(cur);
+  document.getElementById('curName').textContent = cur.name;
+  document.getElementById('railName').textContent = cur.name;
+  document.getElementById('railFile').textContent = cur.file;
+  document.getElementById('railVer').textContent = cur.ver;
+  document.getElementById('railPoly').textContent = (cur.poly / 1000).toFixed(0) + 'k';
+  document.getElementById('railBones').textContent = (15 - cur.missingBones.length) + '/15';
+  document.getElementById('railExpr').textContent = (3 - cur.missingExpr.length) + '/3';
+  document.querySelectorAll('.step').forEach(s => {
+    s.classList.toggle('on', Number(s.dataset.step) <= 3 || state.gens.length > 0);
+  });
+}
+
+function renderGens() {
+  document.getElementById('glist').innerHTML = state.gens.map((g, i) => {
+    const a = byId(g.id);
+    return `<button class="gc ${i === 0 ? 'cur' : ''}" data-id="${g.id}" title="${esc(a.name)}">
+      <span class="g">${g.g}</span>
+      <span class="nm">${esc(a.name)}</span>
+      <span class="rs">${esc(g.reason)}</span>
+    </button>`;
+  }).join('');
+  document.querySelectorAll('.gc').forEach(el => {
+    el.addEventListener('click', () => {
+      const a = byId(el.dataset.id);
+      apply(a.id, '巻き戻し');
+    });
+  });
+}
+
+function apply(id, reason) {
+  const a = byId(id);
+  if (!a) return;
+  state.counter += 1;
+  state.current = id;
+  state.sel = id;
+  state.gens.unshift({ g: 'v' + String(state.counter).padStart(4, '0'), id, reason: reason || '適用', state: '待機中' });
+  state.gens = state.gens.slice(0, 3);
+  select(id);
+  renderGens();
+  toast('ok', `「${a.name}」に切り替えました`,
+    '状態は「待機中」のまま。シーンは作り直していません（再起動なし）。',
+    `世代 ${state.gens[0].g} を残しました。1クリックで戻せます。`);
+}
+
+document.getElementById('btnApply').addEventListener('click', () => apply(state.sel, '適用'));
+
+document.getElementById('btnDefault').addEventListener('click', () => {
+  const a = byId(state.sel);
+  const r = inspect(a);
+  if (!r.ok) {
+    toast('err', '既定にできません', r.blocks[0].message, '骨格と表情を直したVRMを登録し直してください。');
+    return;
+  }
+  const miss = licMissing(a);
+  if (miss.length) {
+    toast('err', '既定にできません', 'ライセンス記録が未入力: ' + miss.map(licLabel).join(' / '),
+      '出典URL・ライセンス種別・取得日を入れてください。');
+    return;
+  }
+  state.defaultId = a.id;
+  renderList();
+  toast('ok', `「${a.name}」を既定にしました`, '次回の起動からこのアバターで始まります。', '登録はされたままなので、いつでも戻せます。');
+});
+
+['url','type','date'].forEach(k => {
+  document.getElementById('l-' + k).addEventListener('input', e => {
+    byId(state.sel).lic[k] = e.target.value;
+    renderDetail(); renderList();
+  });
+});
+
+document.querySelectorAll('.chip').forEach(b => {
+  b.addEventListener('click', () => {
+    const ex = b.dataset.expr;
+    const fig = document.getElementById('fig');
+    const on = b.classList.contains('on');
+    document.querySelectorAll('.chip').forEach(x => x.classList.remove('on'));
+    fig.className = 'fig';
+    if (on) { state.expr = ''; return; }
+    b.classList.add('on');
+    state.expr = ex;
+    fig.classList.add(ex);
+    if (ex === 'blink') {
+      setTimeout(() => { fig.classList.remove('blink'); b.classList.remove('on'); state.expr = ''; }, 420);
+    }
+  });
+});
+
+const ry = document.getElementById('ry');
+ry.addEventListener('input', () => {
+  document.getElementById('turn').style.setProperty('--ry', ry.value + 'deg');
+  document.getElementById('ryv').textContent = ry.value + '°';
+});
+
+const drop = document.getElementById('drop');
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => {
+  e.preventDefault(); drop.classList.add('drag');
+}));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => {
+  e.preventDefault(); drop.classList.remove('drag');
+}));
+drop.addEventListener('drop', e => {
+  const f = e.dataTransfer.files && e.dataTransfer.files[0];
+  toast('ok', f ? `「${f.name}」を受け取りました` : 'VRMを受け取りました',
+    'この画面は模式図のため、実ファイルの測定は行いません。',
+    '実機では three-vrm で骨格・表情・ポリゴンを測り、その場で合否を出します。');
+});
+
+document.querySelectorAll('.chip')[0].click();
+select('a1');
+renderGens();
+renderRail();
+</script>
+</body>
+</html>

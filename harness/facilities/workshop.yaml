@@ -1,0 +1,63 @@
+# 工房（ComfyUI）— SPEC-UI-062 / 066 / 067 / 068
+# 施設はこのYAMLで宣言する。プログラムは一覧を読むだけで、施設名をコードに埋め込まない。
+id: workshop
+name: 工房
+installed: true
+purpose: 絵を描く
+backend: comfyui
+requires:
+  disk_gb: 120
+  ram_gb: 32
+  vram_peak_gb: 10
+readiness:
+  type: websocket
+  url: "ws://127.0.0.1:8188/ws"
+  # 接続成立だけでは合格にしない。HTTP の /object_info も返ること（062）
+  then:
+    type: http
+    url: "http://127.0.0.1:8188/object_info"
+estimated_load_sec: null      # 未計測。TEST-COMFY-001 の実測で置換する（Cold中央値）
+unlock_hint: ""
+zone: workshop
+
+# 出発前の見積もり（SPEC-UI-062-B）。数値は実測が入るまで null にし、
+# 「初回だから読めない」と言わせる。捏造しない。
+estimate:
+  what: 立ち絵をつくる
+  duration_sec_min: null
+  duration_sec_max: null
+  deliverable: 透過PNG（outputs に入る）
+  interruptible: true
+  partial_saved: true
+
+# 待ちの段階（062-A）。tolerance_sec は体感の許容限界なので実測で動かさない。
+wait:
+  tolerance_sec: 40
+  walk_max_sec: 12
+  sit_at_sec: 30
+  speak_once_sec: 45
+  retreat_sec: 90
+
+# 進捗イベント → 実況の段階写像（SPEC-UI-071）。ノード名をコードに埋め込まない。
+# ノードIDは実機のワークフローに合わせて埋める。未確認のイベント名は書かない。
+narrate:
+  stages:
+    - {stage: prepare, progress: null, node: null}
+    - {stage: draft,   progress: [0.0, 0.3], node: null}
+    - {stage: color,   progress: [0.3, 0.7], node: null}
+    - {stage: finish,  progress: [0.7, 1.0], node: null}
+  done_event: executed
+  stall_sec: 30
+  max_per_image: 6
+
+# 滞在と連続生成（SPEC-UI-068 / 069 / 070）
+stay:
+  free_model_api: null       # エンドポイントは実機で確認してから埋める（未確認のAPI名を書かない）
+  idle_return_sec: 300
+  turn_limit: 3
+batch:
+  ask_when_unspecified: true
+  timeout_sec: 5
+  default_count: 1
+  buttons: [1, 4, 10]
+  propose_split_over: 10

@@ -1,0 +1,117 @@
+# 状態 → モーション → セリフ対応表（SPEC-UI-011 / 012）
+# プログラムはこの表だけを読んで再生する。状態の追加はここに1行足すだけで済ませる。
+# motion の値は VRM アニメーションのアセット名と一致させる（SPEC-UI-052）。
+version: 1.0
+
+states:
+  idle:
+    label: 待機中
+    trigger: startup | idle
+    motion: idle_breathe
+    say: []
+    end: user_input | job_accepted
+
+  working:
+    label: 作業中
+    trigger: job_start
+    motion: work_desk
+    say:
+      - id: sys-working-01
+        text: 今手が離せないので、終わったら聞きますね
+        level: 5          # 状態の必須セリフだけ 5（SPEC-UI-078）
+    end: progress_event
+
+  done:
+    label: 完了
+    trigger: job_complete
+    motion: carry_out
+    say:
+      - id: sys-done-01
+        text: 終わりましたよ〜
+        level: 5
+    end: llm_returned
+
+  failed:
+    label: 失敗
+    trigger: job_failed
+    motion: panic
+    say:
+      - id: sys-failed-01
+        text: あ、失敗しました。内容を見ますね
+        level: 5
+    end: llm_cause_report
+
+  fluster:
+    label: あたふた
+    trigger: click_warning_box_a
+    motion: fluster_run
+    say_tag: fluster     # 台本タグ。10本から抽選（SPEC-UI-013）
+    end: auto_3s
+
+# --- 外出演出（SPEC-UI-061 / 062） ---------------------------------------
+  prepare:
+    label: 支度
+    trigger: heavy_job_accepted
+    motion: prepare_tools
+    say_tag: prepare
+    end: door_open
+
+  travel:
+    label: 道中
+    trigger: door_open
+    motion: walk_loop
+    say_tag: travel
+    transition_at:
+      - {sec: 12, to: wait_at_door, why: T*0.30}
+      - {sec: 30, to: wait_sitting, why: T*0.75}
+    speak_at:
+      - {sec: 45, id: ask-45s, once: true, why: T*1.13}
+    end: readiness_signal | retreat
+
+  wait_at_door:
+    label: 扉の前で待つ
+    trigger: travel_12s
+    motion: wait_at_door
+    say_tag: wait
+    end: readiness_signal | travel_wait_sitting | retreat
+
+  wait_sitting:
+    label: 座って待つ
+    trigger: travel_30s
+    motion: wait_sit
+    say_tag: wait
+    end: readiness_signal | retreat
+
+  at_facility:
+    label: 施設で作業中
+    trigger: readiness_signal
+    motion: work_facility
+    say_tag: narrate     # 実況（SPEC-UI-071）。進捗イベントで段階が変わる
+    end: job_complete | job_failed
+
+  returning:
+    label: 帰還
+    trigger: job_complete | retreat
+    motion: jog_back
+    say_tag: returning
+    end: seat_reached
+
+  returned:
+    label: 帰還完了
+    trigger: seat_reached
+    motion: idle_breathe
+    say: []
+    end: report_delivered
+
+# --- ローカル変数（YAMLで持つ。プログラムに埋め込まない） -------------------
+tuning:
+  tolerance_sec: 40        # T（体感テストの許容限界。062-A）
+  walk_to_door_sec: 12     # T*0.30
+  sit_sec: 30              # T*0.75
+  speak_once_sec: 45       # T*1.13
+  retreat_sec: 90          # T*2.25
+  door_fade_sec: 0.4
+  narrate_max_per_image: 6
+  narrate_stall_sec: 30
+  stay_idle_return_sec: 300
+  stay_turn_limit: 3

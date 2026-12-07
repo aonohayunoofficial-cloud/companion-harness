@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>音声 — 設定</title>
+<style>
+  :root{
+    --console:#171A1C;
+    --plate:#1F2427;
+    --plate-2:#252B2F;
+    --line:#333B3F;
+    --line-soft:#2A3134;
+    --chalk:#EAE6DC;
+    --dim:#8C979B;
+    --faint:#5E696D;
+    --amber:#E9A13B;
+    --amber-dim:#8A5F20;
+    --ok:#7FA98A;
+    --block:#C4553F;
+    --mono:"IBM Plex Mono","JetBrains Mono",Consolas,"Courier New",monospace;
+    --sans:"Zen Kaku Gothic New","Yu Gothic UI","Yu Gothic","Hiragino Kaku Gothic ProN",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--console);color:var(--chalk);font-family:var(--sans);
+    font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  ::selection{background:var(--amber);color:#171A1C}
+  :focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+
+  .app{min-height:100vh;display:flex;flex-direction:column;overflow-x:hidden;max-width:100vw}
+
+  /* ── header strip ─────────────────────────────── */
+  .strip{display:flex;align-items:center;gap:18px;padding:14px 22px;
+    border-bottom:1px solid var(--line);background:linear-gradient(180deg,#1B1F22,#171A1C)}
+  .strip h1{margin:0;font-size:15px;font-weight:700;letter-spacing:.14em}
+  .strip h1 span{color:var(--faint);font-weight:500;letter-spacing:.06em;margin-left:10px;font-size:11px}
+  .counter{margin-left:auto;display:flex;align-items:baseline;gap:8px}
+  .counter .lbl{font-size:10px;letter-spacing:.18em;color:var(--faint)}
+  .counter .val{font-family:var(--mono);font-size:19px;color:var(--amber);letter-spacing:.06em}
+  .pill{display:inline-flex;align-items:center;gap:7px;font-size:11px;letter-spacing:.04em;
+    padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
+  .pill i{width:6px;height:6px;border-radius:50%;background:var(--block);display:block}
+  .pill.live i{background:var(--ok)}
+  .modeswitch{display:flex;border:1px solid var(--line);border-radius:3px;overflow:hidden}
+  .modeswitch button{padding:5px 12px;font-size:11px;letter-spacing:.05em;color:var(--dim)}
+  .modeswitch button[aria-pressed="true"]{background:var(--plate-2);color:var(--chalk)}
+  .modeswitch button + button{border-left:1px solid var(--line)}
+
+  /* ── three columns ────────────────────────────── */
+  .console{flex:1;display:grid;grid-template-columns:236px minmax(0,1fr) 372px;min-width:0}
+
+  .rail{border-right:1px solid var(--line);padding:20px 0 40px;background:#15181A}
+  .rail .cap,.colcap{font-size:10px;letter-spacing:.2em;color:var(--faint);padding:0 22px 12px}
+  .steps{list-style:none;margin:0;padding:0;position:relative}
+  .steps::before{content:"";position:absolute;left:33px;top:14px;bottom:38px;width:1px;background:var(--line-soft)}
+  .step{position:relative;display:flex;gap:14px;padding:12px 22px 12px 22px;width:100%;text-align:left}
+  .step .num{position:relative;z-index:1;flex:none;width:23px;height:23px;border-radius:50%;
+    border:1px solid var(--line);background:var(--console);color:var(--faint);
+    font-family:var(--mono);font-size:10px;display:flex;align-items:center;justify-content:center}
+  .step[aria-selected="true"] .num{border-color:var(--amber);color:var(--amber);box-shadow:0 0 0 3px rgba(233,161,59,.12)}
+  .step.done .num{border-color:var(--amber-dim);color:var(--amber);background:#221C12}
+  .step .txt{min-width:0}
+  .step .t{display:block;font-size:13px;font-weight:500;color:var(--dim)}
+  .step[aria-selected="true"] .t{color:var(--chalk)}
+  .step.done .t{color:var(--chalk)}
+  .step .s{display:block;font-family:var(--mono);font-size:10px;color:var(--faint);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .step[aria-selected="true"]{background:linear-gradient(90deg,rgba(233,161,59,.07),transparent 80%)}
+
+  /* ── stage panel ──────────────────────────────── */
+  .stage{border-right:1px solid var(--line);padding:20px 26px 60px;min-width:0}
+  .stagehead{display:flex;align-items:baseline;gap:12px;margin-bottom:4px}
+  .stagehead h2{margin:0;font-size:17px;font-weight:700;letter-spacing:.02em}
+  .stagehead .hint{font-size:11px;color:var(--faint);margin-left:auto}
+
+  .grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(226px,1fr));gap:10px;margin-top:16px}
+  .eng{position:relative;text-align:left;padding:13px 14px 12px;border:1px solid var(--line);
+    border-radius:4px;background:var(--plate);transition:border-color .12s,background .12s}
+  .eng:hover{background:var(--plate-2)}
+  .eng[aria-pressed="true"]{border-color:var(--amber);background:#241E15}
+  .eng[aria-pressed="true"]::after{content:"";position:absolute;left:-1px;top:9px;bottom:9px;width:2px;background:var(--amber)}
+  .eng .nm{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;min-width:0}
+  .eng .nmt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .eng .tags{display:flex;gap:4px;margin-left:auto;flex:none}
+  .eng .lic{font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:3px;letter-spacing:.02em}
+  .eng .note{font-size:11px;color:var(--faint);margin-top:7px;line-height:1.45;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .tag{font-size:10px;padding:1px 6px;border-radius:2px;letter-spacing:.04em;white-space:nowrap}
+  .tag.ok{color:#B7D3BE;background:rgba(127,169,138,.13);border:1px solid rgba(127,169,138,.3)}
+  .tag.cond{color:#E9C489;background:rgba(233,161,59,.1);border:1px solid rgba(233,161,59,.28)}
+  .tag.no{color:#E5A99A;background:rgba(196,85,63,.12);border:1px solid rgba(196,85,63,.32)}
+  .tag.ref{color:#A9BEC2;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+
+  .excluded{margin-top:22px;border-top:1px dashed var(--line-soft);padding-top:14px}
+  .excluded .h{font-size:11px;color:var(--faint);letter-spacing:.06em;margin-bottom:8px}
+  .ex{display:flex;gap:10px;align-items:baseline;font-size:11px;color:var(--dim);padding:4px 0}
+  .ex b{font-weight:500;color:#B9A08F}
+  .ex span{color:var(--faint)}
+
+  .voices{display:flex;flex-direction:column;gap:2px;margin-top:16px}
+  .voice{display:flex;align-items:center;gap:12px;padding:11px 12px;border:1px solid transparent;min-width:0;
+    border-radius:3px;text-align:left;width:100%}
+  .voice:hover{background:var(--plate)}
+  .voice[aria-pressed="true"]{background:#241E15;border-color:var(--amber-dim)}
+  .voice .dot{width:9px;height:9px;border-radius:50%;border:1px solid var(--faint);flex:none}
+  .voice[aria-pressed="true"] .dot{border-color:var(--amber);background:var(--amber);box-shadow:0 0 0 3px rgba(233,161,59,.15)}
+  .voice .v1{font-size:13px}
+  .voice > span:nth-child(2){min-width:0}
+  .voice .v3{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;max-width:100%}
+  .voice .v2{font-family:var(--mono);font-size:10px;color:var(--faint);margin-left:auto}
+  .voice .v3{font-size:10px}
+
+  .field{margin-top:18px;padding:14px;border:1px solid var(--line-soft);border-radius:4px;background:#1A1E20}
+  .field .lab{display:flex;align-items:baseline;gap:8px;font-size:11px;letter-spacing:.04em;color:var(--dim)}
+  .field .lab b{color:var(--chalk);font-weight:500;font-size:12px;letter-spacing:0}
+  .field p{margin:6px 0 0;font-size:11px;color:var(--faint);line-height:1.5}
+  .consent{display:flex;gap:8px;margin-top:10px}
+  .consent button{flex:1;padding:8px 10px;border:1px solid var(--line);border-radius:3px;font-size:12px;color:var(--dim)}
+  .consent button[aria-pressed="true"]{border-color:var(--amber);color:var(--amber);background:rgba(233,161,59,.07)}
+  .refrow{display:flex;align-items:center;gap:10px;margin-top:10px}
+  .refbox{flex:1;font-family:var(--mono);font-size:11px;color:var(--faint);
+    border:1px dashed var(--line);border-radius:3px;padding:8px 10px;text-align:left}
+  .refbox.set{color:var(--chalk);border-style:solid;border-color:var(--amber-dim)}
+
+  .sliders{margin-top:20px;display:flex;flex-direction:column;gap:20px;max-width:520px}
+  .sl .top{display:flex;align-items:baseline;gap:10px}
+  .sl .nm{font-size:12px}
+  .sl .val{margin-left:auto;font-family:var(--mono);font-size:13px;color:var(--amber)}
+  .sl .rng{display:flex;align-items:baseline;gap:8px;margin-top:2px}
+  .sl .rng span{font-family:var(--mono);font-size:9px;color:var(--faint)}
+  .sl input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:18px;background:transparent}
+  .sl input[type=range]::-webkit-slider-runnable-track{height:2px;background:
+    linear-gradient(90deg,var(--amber) calc(var(--p,50%)),var(--line) calc(var(--p,50%)))}
+  .sl input[type=range]::-moz-range-track{height:2px;background:var(--line)}
+  .sl input[type=range]::-moz-range-progress{height:2px;background:var(--amber)}
+  .sl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:11px;height:11px;
+    border-radius:50%;background:var(--chalk);margin-top:-5px;border:0}
+  .sl input[type=range]::-moz-range-thumb{width:11px;height:11px;border-radius:50%;background:var(--chalk);border:0}
+  .sl .sub{font-size:10px;color:var(--faint);margin-top:4px}
+  .presets{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:4px}
+  .presets .pl{font-size:10px;letter-spacing:.12em;color:var(--faint);margin-right:2px}
+  .presets button{padding:5px 9px;border:1px solid var(--line);border-radius:3px;font-size:11px;color:var(--dim)}
+  .presets button:hover{border-color:var(--dim);color:var(--chalk)}
+  .rnote{font-size:11px;color:var(--faint);line-height:1.6;max-width:520px}
+  .reset{align-self:flex-start;font-size:11px;color:var(--dim);border-bottom:1px solid var(--line);padding-bottom:1px}
+  .reset:hover{color:var(--chalk);border-color:var(--dim)}
+
+  .empty{padding:40px 0;color:var(--faint);font-size:12px}
+
+  /* ── booth ────────────────────────────────────── */
+  .booth{padding:20px 20px 40px;background:#15181A;min-width:0}
+  .booth .cap{font-size:10px;letter-spacing:.2em;color:var(--faint);margin-bottom:12px}
+  .lines{display:flex;flex-direction:column;gap:1px;border:1px solid var(--line-soft);border-radius:3px;overflow:hidden}
+  .lrow{display:flex;align-items:center;gap:10px;padding:9px 11px;background:var(--plate);text-align:left;width:100%;min-width:0;overflow:hidden}
+  .lrow:hover{background:var(--plate-2)}
+  .lrow.playing{background:#241E15}
+  .lrow .id{font-family:var(--mono);font-size:9px;color:var(--faint);flex:none;width:52px}
+  .lrow .tx{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+  .lrow .mark{margin-left:auto;font-size:10px;flex:none}
+  .lrow .mark.a{color:var(--ok)}
+  .lrow .mark.n{color:var(--block)}
+
+  .meterbox{margin:16px 0 0;border:1px solid var(--line-soft);border-radius:3px;padding:12px 12px 10px;background:#1A1E20}
+  .meter{display:flex;align-items:flex-end;gap:2px;height:44px}
+  .meter i{flex:1;background:var(--line);height:2px;transition:height .08s linear,background .08s}
+  .meter.live i{background:var(--amber)}
+  .meter.live i:nth-child(n+17){background:#E9C466}
+  .meter.live i:nth-child(n+22){background:var(--block)}
+  .meterfoot{display:flex;align-items:center;gap:10px;margin-top:9px;font-family:var(--mono);font-size:10px;color:var(--faint)}
+  .meterfoot .t{margin-left:auto}
+  .play{display:flex;align-items:center;gap:10px;margin-top:12px}
+  .play .btn{display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border:1px solid var(--amber-dim);
+    border-radius:3px;color:var(--amber);font-size:12px;letter-spacing:.04em}
+  .play .btn:hover{background:rgba(233,161,59,.1)}
+  .play .btn[disabled]{opacity:.4;cursor:not-allowed;border-color:var(--line);color:var(--faint)}
+  .play{min-width:0}
+  .play .now{font-size:11px;color:var(--faint);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+
+  .verdict{margin-top:14px;display:none}
+  .verdict.on{display:block}
+  .verdict .q{font-size:11px;color:var(--dim);margin-bottom:7px}
+  .vbtns{display:flex;gap:6px;flex-wrap:wrap}
+  .vbtns button{padding:6px 10px;border:1px solid var(--line);border-radius:3px;font-size:11px;color:var(--dim)}
+  .vbtns button:hover{border-color:var(--dim);color:var(--chalk)}
+  .vbtns button[aria-pressed="true"]{border-color:var(--amber);color:var(--amber);background:rgba(233,161,59,.08)}
+  .vbtns button.ng[aria-pressed="true"]{border-color:var(--block);color:#E5A99A;background:rgba(196,85,63,.1)}
+  .verdict .hintline{font-size:10px;color:var(--faint);margin-top:8px;line-height:1.5}
+
+  .divider{height:1px;background:var(--line);margin:20px 0 16px}
+  .gen{display:flex;align-items:center;gap:8px}
+  .gen .btn{flex:1;padding:10px;border:1px solid var(--line);border-radius:3px;font-size:12px}
+  .gen .btn.primary{border-color:var(--amber);color:var(--amber)}
+  .gen .btn.primary:hover:not([disabled]){background:rgba(233,161,59,.1)}
+  .gen .btn[disabled]{opacity:.35;cursor:not-allowed}
+  .gens{margin-top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;color:var(--faint)}
+  .gens .g{padding:3px 7px;border:1px solid var(--line-soft);border-radius:2px;color:var(--dim)}
+  .gens .g.act{border-color:var(--amber-dim);color:var(--amber)}
+  .gens .g.old{opacity:.5}
+  .gens .sp{margin-left:auto}
+  .gens button{color:var(--dim);border-bottom:1px solid var(--line);font-size:10px}
+
+  .gate{margin-top:14px;display:none;border:1px solid rgba(196,85,63,.4);border-radius:3px;
+    background:rgba(196,85,63,.06);padding:12px 13px}
+  .gate.on{display:block}
+  .gate .gh{font-size:12px;color:#E5A99A;font-weight:700;margin-bottom:6px}
+  .gate dl{margin:0;display:grid;grid-template-columns:52px 1fr;gap:4px 8px;font-size:11px}
+  .gate dt{color:var(--faint);font-family:var(--mono);font-size:9px;letter-spacing:.06em;padding-top:2px}
+  .gate dd{margin:0;color:#D8C9C4;line-height:1.5;word-break:break-word;min-width:0}
+  .gate dl{grid-template-columns:44px minmax(0,1fr)}
+
+  .progress{height:2px;background:var(--line-soft);border-radius:2px;overflow:hidden;margin-top:10px;display:none}
+  .progress.on{display:block}
+  .progress i{display:block;height:100%;width:0;background:var(--amber);transition:width .18s linear}
+
+  .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(10px);
+    background:#22282B;border:1px solid var(--line);border-radius:3px;padding:9px 14px;font-size:11px;
+    color:var(--dim);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:9;max-width:80vw}
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+  .toast b{color:var(--chalk);font-weight:500}
+
+  .railprof{margin:26px 22px 0;padding-top:16px;border-top:1px solid var(--line-soft)}
+  .prow{display:flex;align-items:baseline;gap:8px;font-size:11px;color:var(--faint);padding:2px 0}
+  .prow b{margin-left:auto;color:var(--chalk);font-weight:500;font-size:11px;text-align:right;
+    max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pfile{font-family:var(--mono);font-size:10px;color:var(--amber-dim);margin-top:10px}
+  .pnote{font-size:10px;color:var(--faint);line-height:1.5;margin-top:6px}
+
+  .stagefoot{margin-top:34px;padding-top:14px;border-top:1px solid var(--line-soft);
+    display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  .sf-l{display:flex;align-items:center;gap:10px}
+  .sfp{font-family:var(--mono);font-size:10px;color:var(--amber-dim)}
+  .sfbtn{padding:7px 12px;border:1px solid var(--line);border-radius:3px;font-size:11px;color:var(--dim)}
+  .sfbtn:hover{border-color:var(--dim);color:var(--chalk)}
+  .sf-r{font-size:10px;color:var(--faint);margin-left:auto}
+  .footnotes{margin-top:26px;padding-top:16px;border-top:1px solid var(--line-soft);display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:18px}
+  .fn .n{font-family:var(--mono);font-size:9px;color:var(--amber-dim);letter-spacing:.1em}
+  .fn .h{font-size:12px;font-weight:700;margin-top:4px}
+  .fn .b{font-size:11px;color:var(--faint);line-height:1.55;margin-top:4px}
+  .meter.idle i{height:4px;background:#39423F}
+  .meter.idle i:nth-child(4n+1){height:7px}
+
+  .strip > *{flex:none}
+  .strip .counter{margin-left:auto}
+  .modeswitch button,.pill{white-space:nowrap}
+  @media(max-width:900px){
+    .strip{flex-wrap:wrap;gap:8px 10px;padding:12px 16px}
+    .strip h1{flex:1 1 100%}
+    .strip h1 span{display:block;margin:3px 0 0;font-size:10px}
+    .counter{order:2}
+  }
+  .console > *{min-width:0}
+  @media(max-width:1180px){
+    .console{grid-template-columns:minmax(0,1fr)}
+    .rail{border-right:0;border-bottom:1px solid var(--line);padding:14px 0}
+    .steps{display:flex;overflow-x:auto}
+    .steps::before{display:none}
+    .step{flex:1;min-width:170px;padding:10px 16px}
+    .stage{border-right:0;border-bottom:1px solid var(--line);padding:18px 18px 30px}
+    .booth{border-top:0}
+  }
+  @media(prefers-reduced-motion:reduce){
+    *{transition:none!important;animation:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="strip">
+    <h1>音声<span>設定 — エンジン／声／読み方</span></h1>
+    <div class="modeswitch" role="group" aria-label="用途">
+      <button id="mPersonal" aria-pressed="true" data-mode="personal">個人で使う</button>
+      <button id="mPublic" aria-pressed="false" data-mode="publish">公開する</button>
+    </div>
+    <div class="modeswitch" role="group" aria-label="ビルド">
+      <button id="bFull" aria-pressed="true" data-build="full">フル版</button>
+      <button id="bDist" aria-pressed="false" data-build="dist">配布版</button>
+    </div>
+    <span class="pill" id="ttsPill"><i></i>TTS 未接続</span>
+    <div class="counter">
+      <span class="lbl">ACTIVE</span>
+      <span class="val" id="activeGen">v0007</span>
+    </div>
+  </header>
+
+  <div class="console">
+
+    <!-- ── rail ── -->
+    <nav class="rail" aria-label="設定の順序">
+      <div class="cap">SIGNAL PATH</div>
+      <ul class="steps">
+        <li><button class="step" data-stage="engine" aria-selected="true">
+          <span class="num">01</span>
+          <span class="txt"><span class="t">エンジン</span><span class="s" id="sumEngine">未選択</span></span>
+        </button></li>
+        <li><button class="step" data-stage="voice" aria-selected="false">
+          <span class="num">02</span>
+          <span class="txt"><span class="t">声</span><span class="s" id="sumVoice">—</span></span>
+        </button></li>
+        <li><button class="step" data-stage="reading" aria-selected="false">
+          <span class="num">03</span>
+          <span class="txt"><span class="t">読み方</span><span class="s" id="sumReading">速さ 1.00 / 抑揚 1.00</span></span>
+        </button></li>
+      </ul>
+
+      <div class="railprof">
+        <div class="cap" style="padding:0 0 8px">PROFILE</div>
+        <div class="prow"><span>エンジン</span><b id="pEngine">—</b></div>
+        <div class="prow"><span>声</span><b id="pVoice">—</b></div>
+        <div class="prow"><span>速さ</span><b id="pSpeed">1.00</b></div>
+        <div class="prow"><span>抑揚</span><b id="pInt">1.00</b></div>
+        <div class="pfile">voices/<span id="pFile">new</span>.yaml</div>
+        <div class="pnote">エンジン名はファイル名に入れない（差し替えで参照が壊れる）</div>
+      </div>
+    </nav>
+
+    <!-- ── stage ── -->
+    <main class="stage">
+      <div class="stagehead">
+        <h2 id="stageTitle">エンジン</h2>
+        <span class="hint" id="stageHint">合成の方式を選ぶ。声と読み方はこの後で決める</span>
+      </div>
+      <div id="stageBody"></div>
+      <div class="stagefoot">
+        <div class="sf-l">
+          <span class="sfp" id="savePath">voices/new.yaml</span>
+          <button class="sfbtn" id="saveBtn">プロファイルを保存</button>
+        </div>
+        <div class="sf-r">保存しても有効化はされない。切替の門は別にある（右）</div>
+      </div>
+    </main>
+
+    <!-- ── booth ── -->
+    <aside class="booth" aria-label="試聴と世代">
+      <div class="cap">PREVIEW — 5 LINES</div>
+      <div class="lines" id="lineList"></div>
+
+      <div class="meterbox">
+        <div class="meter" id="meter" aria-hidden="true"></div>
+        <div class="meterfoot">
+          <span id="meterState">待機</span>
+          <span class="t" id="meterTime">—</span>
+        </div>
+        <div class="play">
+          <button class="btn" id="playBtn">▶ この声で1本</button>
+          <span class="now" id="nowLine">行を選んでください</span>
+        </div>
+      </div>
+
+      <div class="verdict" id="verdict">
+        <div class="q" id="vq">この1本はどうか</div>
+        <div class="vbtns" id="vbtns">
+          <button data-v="採用">採用</button>
+          <button class="ng" data-v="NG:抑揚">NG 抑揚</button>
+          <button class="ng" data-v="NG:間">NG 間</button>
+          <button class="ng" data-v="NG:声質">NG 声質</button>
+          <button class="ng" data-v="NG:意味">NG 意味</button>
+        </div>
+        <div class="hintline" id="vhint"></div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="cap">GENERATION</div>
+      <div class="gen">
+        <button class="btn" id="buildBtn">ビルド</button>
+        <button class="btn primary" id="activateBtn" disabled>有効化</button>
+      </div>
+      <div class="progress" id="progress"><i></i></div>
+      <div class="gate" id="gate" role="alert"></div>
+      <div class="gens">
+        <span class="g" data-g="v0005">v0005</span>
+        <span class="g" data-g="v0006">v0006</span>
+        <span class="g act" data-g="v0007">v0007</span>
+        <span class="sp"></span>
+        <button id="rollbackBtn">1つ戻す</button>
+      </div>
+    </aside>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* 画面の中の状態。保存はしない（Tauri 側の voice_registry が正）。
+   ここは「選ぶ順序」と「門で止まる理由」を見せるための表示層。 */
+const ENGINES = [
+  {id:'aivis', name:'AivisSpeech', code:'LGPL-3.0', model:'モデル次第', lic:'条件',
+   ref:false, credit:false, note:'本体は商用可。音声の条件はモデルが決める',
+   voices:[
+     {id:'acml',  name:'ACML モデル',  sub:'商用可・クレジット任意', lic:'ok',  model:'acml'},
+     {id:'acmlnc',name:'ACML-NC モデル',sub:'非営利のみ',           lic:'no',  model:'acml-nc'},
+     {id:'cc0',   name:'CC0 モデル',   sub:'制約なし',              lic:'ok',  model:'cc0'}
+   ]},
+  {id:'cosyvoice', name:'CosyVoice', code:'Apache-2.0', model:'Apache-2.0', lic:'可',
+   ref:true, credit:false, note:'コード・重みとも商用可。参照音声の権利は別',
+   voices:[{id:'zero', name:'ゼロショット（参照音声）', sub:'5〜15秒＋書き起こし', lic:'ref', model:'apache-2.0'}]},
+  {id:'gpt-sovits', name:'GPT-SoVITS', code:'MIT', model:'MIT', lic:'可',
+   ref:true, credit:false, note:'コード・重みとも MIT。参照音声の権利は別',
+   voices:[{id:'zero', name:'ゼロショット（参照音声）', sub:'5〜15秒＋書き起こし', lic:'ref', model:'mit'}]},
+  {id:'sbv2', name:'Style-Bert-VITS2', code:'AGPL-3.0', model:'AGPL-3.0 / JVNV', lic:'条件',
+   ref:false, credit:true, copyleft:true, note:'個人利用は可。配布するとソース公開義務',
+   voices:[
+     {id:'jvnv',  name:'JVNV',      sub:'CC BY-SA 4.0（継承あり）', lic:'cond', model:'cc-by-sa-4.0'},
+     {id:'amitaro',name:'あみたろ', sub:'商用可・クレジット必須',   lic:'cond', model:'amitaro', credit:true}
+   ]},
+  {id:'voicevox', name:'VOICEVOX', code:'LGPL-3.0', model:'キャラ個別', lic:'条件',
+   ref:false, credit:true, note:'公開時はクレジット必須。キャラごとに規約が違う',
+   voices:[
+     {id:'zundamon', name:'ずんだもん', sub:'ノーマル', lic:'cond', model:'voicevox', credit:true},
+     {id:'metan',    name:'四国めたん', sub:'ノーマル', lic:'cond', model:'voicevox', credit:true},
+     {id:'tsumugi',  name:'春日部つむぎ', sub:'ノーマル', lic:'cond', model:'voicevox', credit:true}
+   ]},
+  {id:'index-tts', name:'IndexTTS-2', code:'Apache-2.0', model:'非商用', lic:'不可',
+   ref:true, credit:false, noncommercial:true, note:'無償版は個人利用のみ。商用は別ライセンス',
+   voices:[{id:'zero', name:'ゼロショット（参照音声）', sub:'5〜15秒＋書き起こし', lic:'no', model:'non-commercial'}]},
+  {id:'piper', name:'Piper', code:'MIT', model:'声ごとに異なる', lic:'条件',
+   ref:false, credit:false, note:'コードは MIT。声の出所を個別に確認する',
+   voices:[{id:'custom', name:'手持ちの声', sub:'ライセンスは声ごとに確認', lic:'cond', model:'individual'}]}
+];
+
+const LINES = [
+  {id:'prep-01',   stage:'支度',   text:'ちょっと準備するね'},
+  {id:'draft-02',  stage:'下書き', text:'この角度でいこう'},
+  {id:'color-03',  stage:'色',     text:'髪の色むずかしいな'},
+  {id:'finish-01', stage:'仕上げ', text:'仕上げに入るね'},
+  {id:'done-01',   stage:'完了',   text:'1枚できた'}
+];
+
+const state = {
+  build:'full', mode:'personal', stage:'engine',
+  engine:null, voice:null,
+  consent:'未確認', refReady:false,
+  reading:{speed:1.0, pitch:0.0, intonation:1.0},
+  auditions:{},            // lineId -> '採用' | 'NG:理由'
+  active:'v0007', gens:['v0005','v0006','v0007'],
+  built:false, building:false,
+  currentLine:'prep-01', playing:false, lastPlayed:null
+};
+
+const $ = (s) => document.querySelector(s);
+const eng = () => ENGINES.find(e => e.id === state.engine) || null;
+const voice = () => { const e = eng(); return e ? e.voices.find(v => v.id === state.voice) || null : null; };
+const genNum = (g) => parseInt(g.replace(/^v/, ''), 10);
+
+function toast(html){
+  const t = $('#toast'); t.innerHTML = html; t.classList.add('on');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on'), 3200);
+}
+
+/* 配布版で使えないエンジン（コピーレフト／非商用）。
+   黙って消さず、理由つきで別枠に出す。 */
+function excluded(e){
+  if (state.build !== 'dist') return null;
+  if (e.copyleft) return 'コードがコピーレフト。配布するとアプリ全体のソース公開義務が及ぶ';
+  if (e.noncommercial) return '重みが非商用。配布物の音声を商用利用できない';
+  return null;
+}
+
+/* いま有効化を止めている理由。空なら通る。3点（何が／なぜ／次に）で返す。 */
+function blockers(){
+  const out = [];
+  const e = eng(), v = voice();
+  if (!e) { out.push({what:'エンジンが未選択', why:'合成の方式が決まっていない', next:'01 でエンジンを選ぶ'}); return out; }
+  if (excluded(e)) { out.push({what:`${e.name} は配布版に入らない`, why:excluded(e), next:'フル版に切り替えるか、別のエンジンを選ぶ'}); }
+  if (!v) { out.push({what:'声が未選択', why:'話者かモデルが決まっていない', next:'02 で声を選ぶ'}); }
+  if (e.ref) {
+    if (!state.refReady) out.push({what:'参照音声がない', why:`${e.name} はゼロショット型で参照音声が必須`, next:'02 で5〜15秒の参照音声を選ぶ'});
+    if (state.consent === '未確認') out.push({what:'参照音声の権利が未確認', why:'本人の声か、許諾済みかを記録していない', next:'02 で「本人の声」「許諾済み」のどちらかを選ぶ'});
+  }
+  if (v && v.lic === 'no' && state.mode !== 'personal')
+    out.push({what:`${v.name} は公開に使えない`, why:'モデルのライセンスが非商用', next:'ACML か CC0 のモデルに切り替える'});
+  if (v && state.mode !== 'personal' && (e.lic === '条件') && !v.credit && e.credit)
+    out.push({what:'クレジット表記が必要', why:`${e.name} は公開時の表記が条件`, next:'表記をオンにする（この声では自動で付く）'});
+  if (state.mode === 'distribute')
+    out.push({what:'配布モードでは選べない', why:'アプリ自体を配布する設定になっている', next:'フル版に戻す'});
+  if (!state.built) out.push({what:'まだビルドしていない', why:'新しい世代の音声が無い', next:'「ビルド」で85本を作る（試聴は5本）'});
+  const unjudged = LINES.filter(l => !state.auditions[l.id]);
+  if (state.built && unjudged.length)
+    out.push({what:`試聴が ${unjudged.length} 本残っている`, why:'5本を判定するまで切り替えない（SPEC-UI-080）', next:'右の5本を聴いて 採用／NG を入れる'});
+  const ng = Object.entries(state.auditions).filter(([,v]) => v !== '採用');
+  if (state.built && ng.length) {
+    const kinds = [...new Set(ng.map(([,v]) => v.split(':')[1]))];
+    out.push({what:`NG が ${ng.length} 本ある`, why:`理由: ${kinds.join('・')}`, next:
+      kinds.includes('声質') ? '声質は文言では直らない。声かエンジンを替える'
+      : kinds.includes('意味') ? '文言を直して、その行だけ作り直す'
+      : '読み方（速さ・抑揚）を変えて、その行だけ作り直す'});
+  }
+  return out;
+}
+
+function renderRail(){
+  document.querySelectorAll('.step').forEach(btn => {
+    const s = btn.dataset.stage;
+    btn.setAttribute('aria-selected', String(s === state.stage));
+    const filled = (s === 'engine' && !!eng()) || (s === 'voice' && !!voice()) || s === 'reading';
+    btn.classList.toggle('done', filled && s !== state.stage);
+  });
+  $('#sumEngine').textContent = eng() ? eng().name : '未選択';
+  $('#sumVoice').textContent = voice() ? voice().name : '—';
+  $('#sumReading').textContent = `速さ ${state.reading.speed.toFixed(2)} / 抑揚 ${state.reading.intonation.toFixed(2)}`;
+  $('#pEngine').textContent = eng() ? eng().name : '—';
+  $('#pVoice').textContent = voice() ? voice().name : '—';
+  $('#pSpeed').textContent = state.reading.speed.toFixed(2);
+  $('#pInt').textContent = state.reading.intonation.toFixed(2);
+  $('#pFile').textContent = voice() ? `${state.engine}-${state.voice}` : 'new';
+  $('#savePath').textContent = `voices/${voice() ? `${state.engine}-${state.voice}` : 'new'}.yaml`;
+}
+
+function renderStage(){
+  const body = $('#stageBody');
+  const titles = {engine:['エンジン','合成の方式を選ぶ。声と読み方はこの後で決める'],
+                  voice:['声','話者かモデルを選ぶ。参照音声が要る方式は出所を記録する'],
+                  reading:['読み方','速さ・音高・抑揚。聴いてから決める前提で、いつでも戻せる']};
+  $('#stageTitle').textContent = titles[state.stage][0];
+  $('#stageHint').textContent = titles[state.stage][1];
+
+  if (state.stage === 'engine') return renderEngines(body);
+  if (state.stage === 'voice') return renderVoices(body);
+  return renderReading(body);
+}
+
+function renderEngines(body){
+  const avail = ENGINES.filter(e => !excluded(e));
+  const gone = ENGINES.filter(e => excluded(e));
+  body.innerHTML = `
+    <div class="grid2">${avail.map(e => `
+      <button class="eng" aria-pressed="${state.engine === e.id}" data-eng="${e.id}">
+        <span class="nm"><span class="nmt">${e.name}</span>
+          <span class="tags">
+            <span class="tag ${e.lic === '可' ? 'ok' : e.lic === '不可' ? 'no' : 'cond'}">商用 ${e.lic}</span>
+            ${e.ref ? '<span class="tag ref">参照音声</span>' : ''}
+          </span>
+        </span>
+        <span class="lic">code ${e.code} · model ${e.model}</span>
+        <span class="note">${e.note}</span>
+      </button>`).join('')}
+    </div>
+    ${gone.length ? `<div class="excluded">
+      <div class="h">この版では使えません（配布版）</div>
+      ${gone.map(e => `<div class="ex"><b>${e.name}</b><span>${excluded(e)}</span></div>`).join('')}
+    </div>` : ''}
+    <div class="footnotes">
+      <div class="fn"><div class="n">RULE 01</div><div class="h">この順に選ぶ</div>
+        <div class="b">エンジン → 声 → 読み方。3つで1つのプロファイル。分けると「エンジンだけ変えて参照音声が前のまま」になる。</div></div>
+      <div class="fn"><div class="n">RULE 02</div><div class="h">商用の可否は音声と配布で別</div>
+        <div class="b">LGPL の本体は配布できても、ACML-NC のモデルは商用不可。判定は重みを優先する。</div></div>
+      <div class="fn"><div class="n">RULE 03</div><div class="h">配布版は別ビルド</div>
+        <div class="b">コピーレフトと非商用は、この画面では理由つきで候補から外れる。フル版では使える。</div></div>
+    </div>`;
+}
+
+function renderVoices(body){
+  const e = eng();
+  if (!e) { body.innerHTML = '<div class="empty">先にエンジンを選んでください。</div>'; return; }
+  const litag = t => t === 'ok' ? ['ok','商用可'] : t === 'no' ? ['no','商用不可'] :
+    t === 'ref' ? ['ref','参照音声'] : ['cond','条件付き'];
+  body.innerHTML = `
+    <div class="voices">${e.voices.map(v => {
+      const [cls, label] = litag(v.lic);
+      return `<button class="voice" aria-pressed="${state.voice === v.id}" data-voice="${v.id}">
+        <span class="dot"></span>
+        <span><span class="v1">${v.name}</span><br><span class="v3">${v.sub}</span></span>
+        <span class="v2">${v.model}</span>
+        <span class="tag ${cls}">${label}</span>
+      </button>`;
+    }).join('')}</div>
+    ${e.ref ? `
+    <div class="field">
+      <div class="lab"><b>参照音声</b><span>5〜15秒・本人か許諾済みのみ</span></div>
+      <div class="refrow">
+        <button class="refbox ${state.refReady ? 'set' : ''}" id="refBtn">${state.refReady ? 'ref_20261204.wav · 8.4秒' : 'クリックして選ぶ（未設定）'}</button>
+      </div>
+      <div class="lab" style="margin-top:12px"><b>出所の記録</b><span>未確認のままでは有効化できない</span></div>
+      <div class="consent" role="group" aria-label="参照音声の出所">
+        <button data-consent="self" aria-pressed="${state.consent === 'self'}">本人の声</button>
+        <button data-consent="licensed" aria-pressed="${state.consent === 'licensed'}">許諾済み</button>
+      </div>
+      <p>他人の声・配信者・既存キャラクターの声を無断で参照にしない。記録は INVENTORY に残す。</p>
+    </div>` : `
+    <div class="field">
+      <div class="lab"><b>参照音声は不要</b><span>話者IDだけで合成する方式</span></div>
+      <p>話者IDはエンジンの <span style="font-family:var(--mono)">/speakers</span> から取る。手で書かない（取り違えると別の声で85本できる）。</p>
+    </div>`}`;
+}
+
+function renderReading(body){
+  const sl = (key, label, min, max, step, sub) => `
+    <div class="sl">
+      <div class="top"><span class="nm">${label}</span><span class="val" id="val-${key}">${state.reading[key].toFixed(2)}</span></div>
+      <div class="rng"><span>${min.toFixed(2)}</span>
+        <input type="range" id="sl-${key}" min="${min}" max="${max}" step="${step}"
+               value="${state.reading[key]}" aria-label="${label}"
+               style="--p:${((state.reading[key] - min) / (max - min) * 100).toFixed(1)}%">
+        <span>${max.toFixed(2)}</span></div>
+      <div class="sub">${sub}</div>
+    </div>`;
+  body.innerHTML = `
+    <div class="sliders">
+      ${sl('speed','速さ',0.8,1.3,0.01,'1.00 が素。上げすぎると実況が急かされる')}
+      ${sl('pitch','音高',-0.1,0.1,0.01,'声質は変えない。±0.05 を超えると別人になる')}
+      ${sl('intonation','抑揚',0.8,1.2,0.01,'間の取り方もここ。下げると淡々、上げると大げさ')}
+      <div class="presets">
+        <span class="pl">読み方の型</span>
+        <button data-preset="plain">素のまま 1.00 / 0.00 / 1.00</button>
+        <button data-preset="calm">落ち着き 0.94 / -0.02 / 0.86</button>
+        <button data-preset="lively">元気 1.08 / 0.03 / 1.12</button>
+        <button data-preset="slow">間を取る 0.90 / 0.00 / 1.00</button>
+      </div>
+      <p class="rnote">型は出発点。決めるのは耳で、数値は残す（同じ声を後で再現するため）。変えたら右の「この声で1本」で聴き直す。</p>
+    </div>`;
+}
+
+function renderLines(){
+  const judged = state.auditions;
+  $('#lineList').innerHTML = LINES.map(l => {
+    const v = judged[l.id];
+    const mark = !v ? '' : v === '採用'
+      ? '<span class="mark a">採用</span>'
+      : `<span class="mark n">NG ${v.split(':')[1]}</span>`;
+    const playing = state.currentLine === l.id && state.playing;
+    return `<button class="lrow ${playing ? 'playing' : ''}" data-line="${l.id}">
+      <span class="id">${l.id}</span><span class="tx">${l.text}</span>${mark}
+    </button>`;
+  }).join('');
+}
+
+function renderVerdict(){
+  const box = $('#verdict'), v = state.auditions[state.currentLine];
+  box.classList.toggle('on', !!state.lastPlayed && state.lastPlayed === state.currentLine);
+  $('#vq').textContent = `「${(LINES.find(l => l.id === state.currentLine) || {}).text}」はどうか`;
+  document.querySelectorAll('#vbtns button').forEach(b => {
+    b.setAttribute('aria-pressed', String(v === b.dataset.v));
+  });
+  const reason = v && v !== '採用' ? v.split(':')[1] : null;
+  $('#vhint').textContent = !reason ? '声質が理由なら、文言ではなく声を替える。'
+    : reason === '声質' ? '声の問題。文言を書き換えても直らないので、声かエンジンを替える。'
+    : reason === '意味' ? '言葉が伝わっていない。文言を直して、この行だけ作り直す。'
+    : '読み方（速さ・抑揚）を変えて、この行だけ作り直す。まず文言は触らない。';
+}
+
+function renderGens(){
+  const active = state.active;
+  const sorted = [...state.gens].sort((a, b) => genNum(a) - genNum(b));
+  document.querySelectorAll('.gens .g').forEach(el => el.remove());
+  const host = document.querySelector('.gens');
+  const sp = host.querySelector('.sp');
+  sorted.forEach(g => {
+    const el = document.createElement('span');
+    el.className = 'g' + (g === active ? ' act' : '');
+    el.dataset.g = g;
+    el.textContent = g;
+    host.insertBefore(el, sp);
+  });
+  $('#activeGen').textContent = active;
+  $('#rollbackBtn').disabled = sorted.indexOf(active) <= 0;
+}
+
+function renderGate(){
+  const list = blockers();
+  const box = $('#gate');
+  const fatal = list.filter(b => !/試聴|NG/.test(b.what));
+  const show = list.length ? list[list.length - 1] : null;
+  if (!list.length) { box.classList.remove('on'); $('#activateBtn').disabled = false; return; }
+  box.classList.add('on');
+  box.innerHTML = `<div class="gh">${list.length}件の理由で切り替えられません</div><dl>
+    <dt>何が</dt><dd>${list.map(b => b.what).join(' / ')}</dd>
+    <dt>なぜ</dt><dd>${list.map(b => b.why).join(' / ')}</dd>
+    <dt>次に</dt><dd>${list[0].next}</dd></dl>`;
+  $('#activateBtn').disabled = true;
+}
+
+function render(){ renderRail(); renderStage(); renderLines(); renderVerdict(); renderGens(); renderGate(); }
+
+/* ── 試聴 ─────────────────────────────────────── */
+let meterTimer = null;
+function runMeter(ms){
+  const bars = [...document.querySelectorAll('#meter i')];
+  bars.forEach(b => b.style.height = '2px');
+  $('#meter').classList.add('live');
+  $('#meterState').textContent = '再生中';
+  const t0 = performance.now();
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const tick = () => {
+    const el = performance.now() - t0;
+    if (el > ms) { stopMeter(); return; }
+    bars.forEach((b, i) => {
+      const env = Math.sin(Math.PI * Math.min(1, el / ms));
+      const v = (0.25 + Math.random() * 0.75) * env * (1 - i / (bars.length * 1.6));
+      b.style.height = Math.max(2, v * 44) + 'px';
+    });
+    $('#meterTime').textContent = (el / 1000).toFixed(2) + 's';
+    if (!reduced) meterTimer = requestAnimationFrame(tick); else meterTimer = null;
+  };
+  if (reduced) { setTimeout(stopMeter, ms); } else { meterTimer = requestAnimationFrame(tick); }
+}
+function stopMeter(){
+  if (meterTimer) cancelAnimationFrame(meterTimer);
+  meterTimer = null;
+  $('#meter').classList.remove('live');
+  document.querySelectorAll('#meter i').forEach(b => b.style.height = '2px');
+  $('#meterState').textContent = '待機';
+}
+
+async function play(){
+  const v = voice();
+  if (!eng()) { toast('先に <b>エンジン</b> を選んでください'); state.stage = 'engine'; return render(); }
+  if (!v) { toast('先に <b>声</b> を選んでください'); state.stage = 'voice'; return render(); }
+  if (eng().ref && !state.refReady) { toast('参照音声が未設定です（02 で選ぶ）'); state.stage = 'voice'; return render(); }
+  if (eng().ref && state.consent === '未確認') { toast('参照音声の出所を記録してください'); state.stage = 'voice'; return render(); }
+
+  state.playing = true; state.lastPlayed = state.currentLine;
+  $('#playBtn').disabled = true;
+  renderLines();
+  $('#nowLine').textContent = state.currentLine;
+  // 実エンジン未接続のあいだは、波形だけを動かして「何が起きるか」を見せる
+  const secs = 1.6 + Math.random() * 0.7;
+  runMeter(secs * 1000);
+  $('#meterTime').textContent = '—';
+  await new Promise(r => setTimeout(r, secs * 1000));
+  state.playing = false;
+  $('#playBtn').disabled = false;
+  $('#meterTime').textContent = secs.toFixed(2) + 's';
+  renderLines(); renderVerdict();
+  toast('試聴は<b>シミュレーション</b>です（TTS 未接続。帰宅後に実エンジンへ）');
+}
+
+/* ── ビルド ───────────────────────────────────── */
+async function build(){
+  const pre = blockers().filter(b => /未選択|参照音声|権利|配布版|公開に使えない/.test(b.what));
+  if (pre.length) {
+    const b = pre[0];
+    toast(`<b>${b.what}</b> — ${b.next}`);
+    state.stage = /声|参照/.test(b.what) ? 'voice' : 'engine';
+    return render();
+  }
+  state.building = true;
+  $('#buildBtn').disabled = true;
+  $('#progress').classList.add('on');
+  const bar = $('#progress i');
+  state.auditions = {};
+  for (let i = 1; i <= 85; i++) {
+    bar.style.width = (i / 85 * 100).toFixed(1) + '%';
+    if (i % 6 === 0) await new Promise(r => setTimeout(r, 22));
+  }
+  state.building = false;
+  const last = genNum(state.active);
+  const next = 'v' + String(last + 1).padStart(4, '0');
+  state.gens = [...state.gens, next].slice(-4);
+  state.built = true;
+  $('#buildBtn').disabled = false;
+  setTimeout(() => $('#progress').classList.remove('on'), 600);
+  bar.style.width = '0%';
+  render();
+  toast(`<b>${next}</b> に85本できました。有効化の前に5本を聴いてください`);
+}
+
+function activate(){
+  const left = blockers();
+  if (left.length) { const b = left[left.length - 1]; toast(`<b>${b.what}</b> — ${b.next}`); return; }
+  state.active = state.gens[state.gens.length - 1];
+  state.auditions = {};
+  state.built = false;
+  render();
+  toast(`<b>${state.active}</b> を有効にしました。旧世代は3つまで残ります`);
+}
+
+function rollback(){
+  const sorted = [...state.gens].sort((a, b) => genNum(a) - genNum(b));
+  const i = sorted.indexOf(state.active);
+  if (i <= 0) return;
+  state.active = sorted[i - 1];
+  render();
+  toast(`<b>${state.active}</b> に戻しました`);
+}
+
+/* ── 入力 ─────────────────────────────────────── */
+document.querySelectorAll('.step').forEach(b => b.addEventListener('click', () => {
+  state.stage = b.dataset.stage; render();
+}));
+
+$('#stageBody').addEventListener('click', (ev) => {
+  const ebtn = ev.target.closest('[data-eng]');
+  if (ebtn) {
+    const id = ebtn.dataset.eng;
+    if (state.engine !== id) { state.engine = id; state.voice = null; state.refReady = false; state.consent = '未確認'; state.auditions = {}; state.built = false; }
+    state.stage = 'voice'; return render();
+  }
+  const vbtn = ev.target.closest('[data-voice]');
+  if (vbtn) { state.voice = vbtn.dataset.voice; state.auditions = {}; state.built = false; return render(); }
+  const cbtn = ev.target.closest('[data-consent]');
+  if (cbtn) { state.consent = cbtn.dataset.consent; return render(); }
+  if (ev.target.closest('#refBtn')) {
+    state.refReady = !state.refReady;
+    if (state.refReady) toast('参照音声を読み込みました（<b>実ファイル選択は未接続</b>）');
+    return render();
+  }
+  const pbtn = ev.target.closest('[data-preset]');
+  if (pbtn) {
+    const P = {plain:{speed:1,pitch:0,intonation:1}, calm:{speed:0.94,pitch:-0.02,intonation:0.86},
+               lively:{speed:1.08,pitch:0.03,intonation:1.12}, slow:{speed:0.90,pitch:0,intonation:1.0}};
+    state.reading = {...P[pbtn.dataset.preset]}; return render();
+  }
+  if (ev.target.closest('#resetReading')) {
+    state.reading = {speed:1, pitch:0, intonation:1}; return render();
+  }
+});
+
+$('#stageBody').addEventListener('input', (ev) => {
+  const t = ev.target;
+  if (t.id && t.id.startsWith('sl-')) {
+    const key = t.id.slice(3);
+    state.reading[key] = parseFloat(t.value);
+    const min = parseFloat(t.min), max = parseFloat(t.max);
+    t.style.setProperty('--p', ((state.reading[key] - min) / (max - min) * 100).toFixed(1) + '%');
+    document.getElementById('val-' + key).textContent = state.reading[key].toFixed(2);
+    renderRail();
+  }
+});
+
+$('#lineList').addEventListener('click', (ev) => {
+  const row = ev.target.closest('[data-line]');
+  if (!row) return;
+  state.currentLine = row.dataset.line;
+  state.lastPlayed = state.lastPlayed === state.currentLine ? state.lastPlayed : null;
+  renderLines(); renderVerdict(); renderGate();
+  $('#nowLine').textContent = state.currentLine;
+});
+
+$('#vbtns').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-v]');
+  if (!b) return;
+  state.auditions[state.currentLine] = b.dataset.v;
+  render();
+});
+
+$('#saveBtn').addEventListener('click', () => {
+  if (!eng() || !voice()) { toast('エンジンと声を選んでから保存します'); return; }
+  toast(`<b>${state.engine}-${state.voice}.yaml</b> に保存しました（有効化はしていません）`);
+});
+$('#playBtn').addEventListener('click', play);
+$('#buildBtn').addEventListener('click', build);
+$('#activateBtn').addEventListener('click', activate);
+$('#rollbackBtn').addEventListener('click', rollback);
+
+document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
+  state.mode = b.dataset.mode;
+  document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  render();
+}));
+
+document.querySelectorAll('[data-build]').forEach(b => b.addEventListener('click', () => {
+  state.build = b.dataset.build;
+  document.querySelectorAll('[data-build]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  state.engine = null; state.voice = null; state.auditions = {}; state.built = false;
+  state.stage = 'engine';
+  render();
+}));
+
+// 起動: まず選択前の状態を見せる（未選択から選ばせるのがこの画面の仕事）
+document.querySelectorAll('#meter i').forEach(() => {});
+for (let i = 0; i < 24; i++) {
+  const bar = document.createElement('i');
+  $('#meter').appendChild(bar);
+}
+$('#nowLine').textContent = '行を選んでください';
+$('#meter').classList.add('idle');
+
+/* 見本用のプリセット（#stage=voice&engine=aivis&voice=acml&ref=1&consent=self&build=dist）。
+   本番の状態保存ではない。画面を撮って確認するための入口。 */
+function applyHash(){
+  const q = new URLSearchParams(location.hash.replace(/^#/, ''));
+  if (![...q.keys()].length) return;
+  if (q.get('build')) state.build = q.get('build');
+  if (q.get('mode')) state.mode = q.get('mode');
+  if (q.get('engine')) state.engine = q.get('engine');
+  if (q.get('voice')) state.voice = q.get('voice');
+  if (q.get('ref')) state.refReady = q.get('ref') === '1';
+  if (q.get('consent')) state.consent = q.get('consent');
+  if (q.get('built')) state.built = q.get('built') === '1';
+  if (q.get('stage')) state.stage = q.get('stage');
+  document.querySelectorAll('[data-build]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.build === state.build)));
+  document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.mode === state.mode)));
+}
+applyHash();
+render();
+</script>
+</body>
+</html>

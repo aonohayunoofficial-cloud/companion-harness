@@ -1,0 +1,157 @@
+[
+ {
+  "id": "prep-01",
+  "cat": "prepare",
+  "text": "ちょっと準備するね"
+ },
+ {
+  "id": "prep-02",
+  "cat": "prepare",
+  "text": "プロンプト、これで合ってる？"
+ },
+ {
+  "id": "prep-03",
+  "cat": "prepare",
+  "text": "道具出すね"
+ },
+ {
+  "id": "prep-04",
+  "cat": "prepare",
+  "text": "先に段取りだけ確認するね"
+ },
+ {
+  "id": "prep-05",
+  "cat": "prepare",
+  "text": "えっと、この設定でいくよ"
+ },
+ {
+  "id": "prep-06",
+  "cat": "prepare",
+  "text": "机の上、空けておくね"
+ },
+ {
+  "id": "draft-01",
+  "cat": "draft",
+  "text": "まず構図から"
+ },
+ {
+  "id": "draft-02",
+  "cat": "draft",
+  "text": "この角度でいこう"
+ },
+ {
+  "id": "draft-03",
+  "cat": "draft",
+  "text": "線、引いてくね"
+ },
+ {
+  "id": "draft-04",
+  "cat": "draft",
+  "text": "輪郭から決めるね"
+ },
+ {
+  "id": "draft-05",
+  "cat": "draft",
+  "text": "ここ、少し広げとく"
+ },
+ {
+  "id": "draft-06",
+  "cat": "draft",
+  "text": "下書きはこのくらいで"
+ },
+ {
+  "id": "color-01",
+  "cat": "color",
+  "text": "色を載せてる"
+ },
+ {
+  "id": "color-02",
+  "cat": "color",
+  "text": "ここ、こうして…"
+ },
+ {
+  "id": "color-03",
+  "cat": "color",
+  "text": "髪の色むずかしいな"
+ },
+ {
+  "id": "color-04",
+  "cat": "color",
+  "text": "もう少し明るくするね"
+ },
+ {
+  "id": "color-05",
+  "cat": "color",
+  "text": "影はこの向きで"
+ },
+ {
+  "id": "color-06",
+  "cat": "color",
+  "text": "塗り分け、いい感じ"
+ },
+ {
+  "id": "finish-01",
+  "cat": "finish",
+  "text": "仕上げに入るね"
+ },
+ {
+  "id": "finish-02",
+  "cat": "finish",
+  "text": "あと少し"
+ },
+ {
+  "id": "finish-03",
+  "cat": "finish",
+  "text": "書き出してるよ"
+ },
+ {
+  "id": "finish-04",
+  "cat": "finish",
+  "text": "最後に確認するね"
+ },
+ {
+  "id": "finish-05",
+  "cat": "finish",
+  "text": "ここだけ直しとく"
+ },
+ {
+  "id": "finish-06",
+  "cat": "finish",
+  "text": "もうすぐ出せるよ"
+ },
+ {
+  "id": "done-01",
+  "cat": "done",
+  "text": "1枚できた"
+ },
+ {
+  "id": "done-02",
+  "cat": "done",
+  "text": "はい、できた"
+ },
+ {
+  "id": "done-03",
+  "cat": "done",
+  "text": "この1枚、どう？"
+ },
+ {
+  "id": "stall-01",
+  "cat": "stall",
+  "text": "まだ描いてるよ"
+ },
+ {
+  "id": "stall-02",
+  "cat": "stall",
+  "text": "止まってないよ、もう少し"
+ },
+ {
+  "id": "fail-01",
+  "cat": "failed",
+  "text": "あ、ここで詰まった"
+ },
+ {
+  "id": "fail-02",
+  "cat": "failed",
+  "text": "ごめん、やり直すね"
+ }
+]

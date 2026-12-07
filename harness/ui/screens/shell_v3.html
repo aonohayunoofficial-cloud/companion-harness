@@ -1,0 +1,839 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>SHIOI — Room v3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#EDE7F2; --dim:#9A93A8; --line:rgba(237,231,242,.14);
+    --cyan:#27D3D8; --pink:#E83E8C; --warm:#F5E6A3;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#0B0E16;overflow:hidden;
+    font-family:"Zen Maru Gothic",system-ui,sans-serif;color:var(--ink)}
+  canvas{display:block;width:100%;height:100%}
+  .hud{position:fixed;transition:opacity .35s ease}
+  #top{left:28px;top:24px;display:flex;align-items:center;gap:14px}
+  .brand{font-size:13px;letter-spacing:.22em;text-transform:uppercase;color:var(--dim)}
+  .brand b{color:var(--ink);letter-spacing:.3em}
+  .pill{display:flex;align-items:center;gap:7px;padding:5px 12px;border:1px solid var(--line);
+    border-radius:999px;background:rgba(12,15,24,.55);backdrop-filter:blur(8px);font-size:12px}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
+  #clock{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--dim);letter-spacing:.06em}
+  #src{font-family:"IBM Plex Mono",monospace;font-size:10px;color:#6E797D;letter-spacing:.1em}
+  #right{right:28px;top:24px;display:flex;gap:8px}
+  .btn{font-family:inherit;font-size:12px;color:var(--ink);background:rgba(12,15,24,.55);
+    border:1px solid var(--line);border-radius:10px;padding:8px 13px;cursor:pointer;
+    backdrop-filter:blur(8px);transition:.2s}
+  .btn:hover{border-color:rgba(39,211,216,.5)}
+  .btn.on{border-color:var(--cyan);color:var(--cyan)}
+  #bottom{left:28px;right:28px;bottom:24px;display:flex;align-items:flex-end;justify-content:space-between;gap:20px}
+  .panel{padding:12px 16px;border:1px solid var(--line);border-radius:14px;
+    background:rgba(12,15,24,.5);backdrop-filter:blur(10px)}
+  .lbl{font-family:"IBM Plex Mono",monospace;font-size:9px;letter-spacing:.18em;color:#6E797D;text-transform:uppercase}
+  #scrub{width:min(46vw,420px);margin-top:8px;accent-color:var(--cyan);cursor:pointer}
+  .val{font-family:"IBM Plex Mono",monospace;font-size:13px;margin-top:2px}
+  #stats{display:grid;grid-template-columns:auto auto;gap:4px 18px;font-family:"IBM Plex Mono",monospace;font-size:11px}
+  #stats span:nth-child(odd){color:#6E797D}
+  body.photo .hud{opacity:0;pointer-events:none}
+  #esc{left:50%;bottom:26px;transform:translateX(-50%);font-size:12px;color:var(--dim);opacity:0;transition:opacity .4s}
+  body.photo #esc{opacity:1}
+  #toast{left:50%;top:50%;transform:translate(-50%,-50%);padding:14px 22px;border-radius:14px;
+    background:rgba(12,15,24,.82);border:1px solid var(--line);font-size:14px;opacity:0;
+    transition:opacity .4s;pointer-events:none}
+  #toast.show{opacity:1}
+  #vignette{position:fixed;inset:0;pointer-events:none;z-index:1;
+    background:radial-gradient(ellipse at 52% 48%,transparent 42%,rgba(6,8,14,.42) 100%)}
+  #layoutOut{display:none;position:fixed;left:24px;bottom:120px;right:24px;max-height:34vh;overflow:auto;
+    z-index:60;margin:0;padding:12px;border-radius:12px;background:rgba(8,10,18,.92);
+    border:1px solid var(--line);font:11px/1.5 "IBM Plex Mono",monospace;color:#BFD6DA;white-space:pre-wrap}
+  body.exporting #layoutOut{display:block}
+  #editTip{left:50%;top:74px;transform:translateX(-50%);font:11px "IBM Plex Mono",monospace;
+    color:var(--cyan);letter-spacing:.06em;opacity:0;transition:.25s}
+  body.editing #editTip{opacity:1}
+  body.editing #vignette{background:none}
+</style>
+</head>
+<body>
+<div class="hud" id="top">
+  <div class="brand"><b>SHIOI</b>　room</div>
+  <div class="pill"><i class="dot"></i><span id="phase">—</span></div>
+  <div id="clock">--:--</div>
+  <div id="src">CLOCK</div>
+</div>
+<div class="hud" id="right">
+  <button class="btn" id="focus">25:00</button>
+  <button class="btn" id="layoutBtn">配置</button>
+  <button class="btn" id="photo">フォト</button>
+</div>
+<div class="hud" id="bottom">
+  <div class="panel">
+    <div class="lbl">Time of day</div>
+    <input type="range" id="scrub" min="0" max="1439.9" step="0.1" value="1320">
+    <div class="val" id="scrubVal">22:00</div>
+  </div>
+  <div class="panel" id="stats">
+    <span>sun</span><span id="s1">—</span>
+    <span>lamp</span><span id="s2">—</span>
+    <span>stars</span><span id="s3">—</span>
+  </div>
+</div>
+<div class="hud" id="esc">ESC で戻る</div>
+<div class="hud" id="toast"></div>
+<pre id="layoutOut"></pre>
+<div id="vignette"></div>
+<div class="hud" id="editTip">ドラッグで移動 / Q E 回転 / +/- 拡大縮小 / H 隠す / S 出力</div>
+<script type="application/json" id="ts-data">{"step":15,"rows":[{"t":0,"phase":"late_night","skyTop":[0.0431,0.0706,0.149],"skyBottom":[0.0941,0.1333,0.251],"sunColor":[0.4314,0.5608,0.8392],"sunIntensity":0.24,"ambientColor":[0.2902,0.3294,0.502],"ambientIntensity":0.62,"lampIntensity":1.8,"stars":1.0,"exposure":1.1,"wash":0.62,"warm":0.0,"vig":0.42,"ceiling":0.0},{"t":15,"phase":"late_night","skyTop":[0.0499,0.0778,0.1599],"skyBottom":[0.1394,0.1621,0.2641],"sunColor":[0.463,0.568,0.8192],"sunIntensity":0.2794,"ambientColor":[0.2902,0.3272,0.498],"ambientIntensity":0.6328,"lampIntensity":1.7417,"stars":0.9556,"exposure":1.0944,"wash":0.65,"warm":0.0056,"vig":0.4167,"ceiling":0.0},{"t":30,"phase":"late_night","skyTop":[0.0566,0.085,0.1708],"skyBottom":[0.1847,0.1908,0.2771],"sunColor":[0.4946,0.5752,0.7991],"sunIntensity":0.3189,"ambientColor":[0.2902,0.3251,0.4941],"ambientIntensity":0.6456,"lampIntensity":1.6833,"stars":0.9111,"exposure":1.0889,"wash":0.68,"warm":0.0111,"vig":0.4133,"ceiling":0.0},{"t":45,"phase":"late_night","skyTop":[0.0634,0.0922,0.1817],"skyBottom":[0.2301,0.2196,0.2902],"sunColor":[0.5261,0.5824,0.7791],"sunIntensity":0.3583,"ambientColor":[0.2902,0.3229,0.4902],"ambientIntensity":0.6583,"lampIntensity":1.625,"stars":0.8667,"exposure":1.0833,"wash":0.71,"warm":0.0167,"vig":0.41,"ceiling":0.0},{"t":60,"phase":"late_night","skyTop":[0.0702,0.0993,0.1926],"skyBottom":[0.2754,0.2484,0.3033],"sunColor":[0.5577,0.5895,0.759],"sunIntensity":0.3978,"ambientColor":[0.2902,0.3207,0.4863],"ambientIntensity":0.6711,"lampIntensity":1.5667,"stars":0.8222,"exposure":1.0778,"wash":0.74,"warm":0.0222,"vig":0.4067,"ceiling":0.0},{"t":75,"phase":"late_night","skyTop":[0.0769,0.1065,0.2035],"skyBottom":[0.3207,0.2771,0.3163],"sunColor":[0.5893,0.5967,0.739],"sunIntensity":0.4372,"ambientColor":[0.2902,0.3185,0.4824],"ambientIntensity":0.6839,"lampIntensity":1.5083,"stars":0.7778,"exposure":1.0722,"wash":0.77,"warm":0.0278,"vig":0.4033,"ceiling":0.0},{"t":90,"phase":"late_night","skyTop":[0.0837,0.1137,0.2144],"skyBottom":[0.366,0.3059,0.3294],"sunColor":[0.6209,0.6039,0.719],"sunIntensity":0.4767,"ambientColor":[0.2902,0.3163,0.4784],"ambientIntensity":0.6967,"lampIntensity":1.45,"stars":0.7333,"exposure":1.0667,"wash":0.8,"warm":0.0333,"vig":0.4,"ceiling":0.0},{"t":105,"phase":"late_night","skyTop":[0.0904,0.1209,0.2253],"skyBottom":[0.4113,0.3346,0.3425],"sunColor":[0.6525,0.6111,0.6989],"sunIntensity":0.5161,"ambientColor":[0.2902,0.3142,0.4745],"ambientIntensity":0.7094,"lampIntensity":1.3917,"stars":0.6889,"exposure":1.0611,"wash":0.83,"warm":0.0389,"vig":0.3967,"ceiling":0.0},{"t":120,"phase":"late_night","skyTop":[0.0972,0.1281,0.2362],"skyBottom":[0.4566,0.3634,0.3556],"sunColor":[0.6841,0.6183,0.6789],"sunIntensity":0.5556,"ambientColor":[0.2902,0.312,0.4706],"ambientIntensity":0.7222,"lampIntensity":1.3333,"stars":0.6444,"exposure":1.0556,"wash":0.86,"warm":0.0444,"vig":0.3933,"ceiling":0.0},{"t":135,"phase":"late_night","skyTop":[0.1039,0.1353,0.2471],"skyBottom":[0.502,0.3922,0.3686],"sunColor":[0.7157,0.6255,0.6588],"sunIntensity":0.595,"ambientColor":[0.2902,0.3098,0.4667],"ambientIntensity":0.735,"lampIntensity":1.275,"stars":0.6,"exposure":1.05,"wash":0.89,"warm":0.05,"vig":0.39,"ceiling":0.0},{"t":150,"phase":"late_night","skyTop":[0.1107,0.1425,0.258],"skyBottom":[0.5473,0.4209,0.3817],"sunColor":[0.7473,0.6327,0.6388],"sunIntensity":0.6344,"ambientColor":[0.2902,0.3076,0.4627],"ambientIntensity":0.7478,"lampIntensity":1.2167,"stars":0.5556,"exposure":1.0444,"wash":0.92,"warm":0.0556,"vig":0.3867,"ceiling":0.0},{"t":165,"phase":"late_night","skyTop":[0.1174,0.1497,0.2688],"skyBottom":[0.5926,0.4497,0.3948],"sunColor":[0.7789,0.6399,0.6187],"sunIntensity":0.6739,"ambientColor":[0.2902,0.3054,0.4588],"ambientIntensity":0.7606,"lampIntensity":1.1583,"stars":0.5111,"exposure":1.0389,"wash":0.95,"warm":0.0611,"vig":0.3833,"ceiling":0.0},{"t":180,"phase":"late_night","skyTop":[0.1242,0.1569,0.2797],"skyBottom":[0.6379,0.4784,0.4078],"sunColor":[0.8105,0.6471,0.5987],"sunIntensity":0.7133,"ambientColor":[0.2902,0.3033,0.4549],"ambientIntensity":0.7733,"lampIntensity":1.1,"stars":0.4667,"exposure":1.0333,"wash":0.98,"warm":0.0667,"vig":0.38,"ceiling":0.0},{"t":195,"phase":"late_night","skyTop":[0.1309,0.1641,0.2906],"skyBottom":[0.6832,0.5072,0.4209],"sunColor":[0.842,0.6542,0.5786],"sunIntensity":0.7528,"ambientColor":[0.2902,0.3011,0.451],"ambientIntensity":0.7861,"lampIntensity":1.0417,"stars":0.4222,"exposure":1.0278,"wash":1.01,"warm":0.0722,"vig":0.3767,"ceiling":0.0},{"t":210,"phase":"late_night","skyTop":[0.1377,0.1712,0.3015],"skyBottom":[0.7285,0.5359,0.434],"sunColor":[0.8736,0.6614,0.5586],"sunIntensity":0.7922,"ambientColor":[0.2902,0.2989,0.4471],"ambientIntensity":0.7989,"lampIntensity":0.9833,"stars":0.3778,"exposure":1.0222,"wash":1.04,"warm":0.0778,"vig":0.3733,"ceiling":0.0},{"t":225,"phase":"late_night","skyTop":[0.1444,0.1784,0.3124],"skyBottom":[0.7739,0.5647,0.4471],"sunColor":[0.9052,0.6686,0.5386],"sunIntensity":0.8317,"ambientColor":[0.2902,0.2967,0.4431],"ambientIntensity":0.8117,"lampIntensity":0.925,"stars":0.3333,"exposure":1.0167,"wash":1.07,"warm":0.0833,"vig":0.37,"ceiling":0.0},{"t":240,"phase":"late_night","skyTop":[0.1512,0.1856,0.3233],"skyBottom":[0.8192,0.5935,0.4601],"sunColor":[0.9368,0.6758,0.5185],"sunIntensity":0.8711,"ambientColor":[0.2902,0.2946,0.4392],"ambientIntensity":0.8244,"lampIntensity":0.8667,"stars":0.2889,"exposure":1.0111,"wash":1.1,"warm":0.0889,"vig":0.3667,"ceiling":0.0},{"t":255,"phase":"late_night","skyTop":[0.158,0.1928,0.3342],"skyBottom":[0.8645,0.6222,0.4732],"sunColor":[0.9684,0.683,0.4985],"sunIntensity":0.9106,"ambientColor":[0.2902,0.2924,0.4353],"ambientIntensity":0.8372,"lampIntensity":0.8083,"stars":0.2444,"exposure":1.0056,"wash":1.13,"warm":0.0944,"vig":0.3633,"ceiling":0.0},{"t":270,"phase":"dawn","skyTop":[0.1647,0.2,0.3451],"skyBottom":[0.9098,0.651,0.4863],"sunColor":[1.0,0.6902,0.4784],"sunIntensity":0.95,"ambientColor":[0.2902,0.2902,0.4314],"ambientIntensity":0.85,"lampIntensity":0.75,"stars":0.2,"exposure":1.0,"wash":1.16,"warm":0.1,"vig":0.36,"ceiling":0.0},{"t":285,"phase":"dawn","skyTop":[0.2118,0.2652,0.4078],"skyBottom":[0.9059,0.6681,0.5098],"sunColor":[1.0,0.7039,0.4922],"sunIntensity":1.1062,"ambientColor":[0.351,0.3569,0.4863],"ambientIntensity":0.9187,"lampIntensity":0.6562,"stars":0.175,"exposure":1.0175,"wash":1.1725,"warm":0.1125,"vig":0.3525,"ceiling":0.0},{"t":300,"phase":"dawn","skyTop":[0.2588,0.3304,0.4706],"skyBottom":[0.902,0.6853,0.5333],"sunColor":[1.0,0.7176,0.5059],"sunIntensity":1.2625,"ambientColor":[0.4118,0.4235,0.5412],"ambientIntensity":0.9875,"lampIntensity":0.5625,"stars":0.15,"exposure":1.035,"wash":1.185,"warm":0.125,"vig":0.345,"ceiling":0.0},{"t":315,"phase":"dawn","skyTop":[0.3059,0.3956,0.5333],"skyBottom":[0.898,0.7025,0.5569],"sunColor":[1.0,0.7314,0.5196],"sunIntensity":1.4188,"ambientColor":[0.4725,0.4902,0.5961],"ambientIntensity":1.0562,"lampIntensity":0.4688,"stars":0.125,"exposure":1.0525,"wash":1.1975,"warm":0.1375,"vig":0.3375,"ceiling":0.0},{"t":330,"phase":"dawn","skyTop":[0.3529,0.4608,0.5961],"skyBottom":[0.8941,0.7196,0.5804],"sunColor":[1.0,0.7451,0.5333],"sunIntensity":1.575,"ambientColor":[0.5333,0.5569,0.651],"ambientIntensity":1.125,"lampIntensity":0.375,"stars":0.1,"exposure":1.07,"wash":1.21,"warm":0.15,"vig":0.33,"ceiling":0.0},{"t":345,"phase":"dawn","skyTop":[0.4,0.526,0.6588],"skyBottom":[0.8902,0.7368,0.6039],"sunColor":[1.0,0.7588,0.5471],"sunIntensity":1.7313,"ambientColor":[0.5941,0.6235,0.7059],"ambientIntensity":1.1937,"lampIntensity":0.2812,"stars":0.075,"exposure":1.0875,"wash":1.2225,"warm":0.1625,"vig":0.3225,"ceiling":0.0},{"t":360,"phase":"dawn","skyTop":[0.4471,0.5912,0.7216],"skyBottom":[0.8863,0.7539,0.6275],"sunColor":[1.0,0.7725,0.5608],"sunIntensity":1.8875,"ambientColor":[0.6549,0.6902,0.7608],"ambientIntensity":1.2625,"lampIntensity":0.1875,"stars":0.05,"exposure":1.105,"wash":1.235,"warm":0.175,"vig":0.315,"ceiling":0.0},{"t":375,"phase":"dawn","skyTop":[0.4941,0.6564,0.7843],"skyBottom":[0.8824,0.7711,0.651],"sunColor":[1.0,0.7863,0.5745],"sunIntensity":2.0438,"ambientColor":[0.7157,0.7569,0.8157],"ambientIntensity":1.3312,"lampIntensity":0.0938,"stars":0.025,"exposure":1.1225,"wash":1.2475,"warm":0.1875,"vig":0.3075,"ceiling":0.0},{"t":390,"phase":"morning","skyTop":[0.5412,0.7216,0.8471],"skyBottom":[0.8784,0.7882,0.6745],"sunColor":[1.0,0.8,0.5882],"sunIntensity":2.2,"ambientColor":[0.7765,0.8235,0.8706],"ambientIntensity":1.4,"lampIntensity":0.0,"stars":0.0,"exposure":1.14,"wash":1.26,"warm":0.2,"vig":0.3,"ceiling":0.0},{"t":405,"phase":"morning","skyTop":[0.5344,0.7159,0.8412],"skyBottom":[0.8715,0.7902,0.6858],"sunColor":[1.0,0.8065,0.6],"sunIntensity":2.2222,"ambientColor":[0.7791,0.8259,0.8723],"ambientIntensity":1.3967,"lampIntensity":0.0,"stars":0.0,"exposure":1.1372,"wash":1.2478,"warm":0.2044,"vig":0.2967,"ceiling":0.0},{"t":420,"phase":"morning","skyTop":[0.5277,0.7102,0.8353],"skyBottom":[0.8645,0.7922,0.6972],"sunColor":[1.0,0.8131,0.6118],"sunIntensity":2.2444,"ambientColor":[0.7817,0.8283,0.8741],"ambientIntensity":1.3933,"lampIntensity":0.0,"stars":0.0,"exposure":1.1344,"wash":1.2356,"warm":0.2089,"vig":0.2933,"ceiling":0.0},{"t":435,"phase":"morning","skyTop":[0.5209,0.7046,0.8294],"skyBottom":[0.8575,0.7941,0.7085],"sunColor":[1.0,0.8196,0.6235],"sunIntensity":2.2667,"ambientColor":[0.7843,0.8307,0.8758],"ambientIntensity":1.39,"lampIntensity":0.0,"stars":0.0,"exposure":1.1317,"wash":1.2233,"warm":0.2133,"vig":0.29,"ceiling":0.0},{"t":450,"phase":"morning","skyTop":[0.5142,0.6989,0.8235],"skyBottom":[0.8505,0.7961,0.7198],"sunColor":[1.0,0.8261,0.6353],"sunIntensity":2.2889,"ambientColor":[0.7869,0.8331,0.8776],"ambientIntensity":1.3867,"lampIntensity":0.0,"stars":0.0,"exposure":1.1289,"wash":1.2111,"warm":0.2178,"vig":0.2867,"ceiling":0.0},{"t":465,"phase":"morning","skyTop":[0.5074,0.6932,0.8176],"skyBottom":[0.8436,0.798,0.7312],"sunColor":[1.0,0.8327,0.6471],"sunIntensity":2.3111,"ambientColor":[0.7895,0.8355,0.8793],"ambientIntensity":1.3833,"lampIntensity":0.0,"stars":0.0,"exposure":1.1261,"wash":1.1989,"warm":0.2222,"vig":0.2833,"ceiling":0.0},{"t":480,"phase":"morning","skyTop":[0.5007,0.6876,0.8118],"skyBottom":[0.8366,0.8,0.7425],"sunColor":[1.0,0.8392,0.6588],"sunIntensity":2.3333,"ambientColor":[0.7922,0.8379,0.881],"ambientIntensity":1.38,"lampIntensity":0.0,"stars":0.0,"exposure":1.1233,"wash":1.1867,"warm":0.2267,"vig":0.28,"ceiling":0.0},{"t":495,"phase":"morning","skyTop":[0.4939,0.6819,0.8059],"skyBottom":[0.8296,0.802,0.7538],"sunColor":[1.0,0.8458,0.6706],"sunIntensity":2.3556,"ambientColor":[0.7948,0.8403,0.8828],"ambientIntensity":1.3767,"lampIntensity":0.0,"stars":0.0,"exposure":1.1206,"wash":1.1744,"warm":0.2311,"vig":0.2767,"ceiling":0.0},{"t":510,"phase":"morning","skyTop":[0.4871,0.6763,0.8],"skyBottom":[0.8227,0.8039,0.7651],"sunColor":[1.0,0.8523,0.6824],"sunIntensity":2.3778,"ambientColor":[0.7974,0.8427,0.8845],"ambientIntensity":1.3733,"lampIntensity":0.0,"stars":0.0,"exposure":1.1178,"wash":1.1622,"warm":0.2356,"vig":0.2733,"ceiling":0.0},{"t":525,"phase":"morning","skyTop":[0.4804,0.6706,0.7941],"skyBottom":[0.8157,0.8059,0.7765],"sunColor":[1.0,0.8588,0.6941],"sunIntensity":2.4,"ambientColor":[0.8,0.8451,0.8863],"ambientIntensity":1.37,"lampIntensity":0.0,"stars":0.0,"exposure":1.115,"wash":1.15,"warm":0.24,"vig":0.27,"ceiling":0.0},{"t":540,"phase":"morning","skyTop":[0.4736,0.6649,0.7882],"skyBottom":[0.8087,0.8078,0.7878],"sunColor":[1.0,0.8654,0.7059],"sunIntensity":2.4222,"ambientColor":[0.8026,0.8475,0.888],"ambientIntensity":1.3667,"lampIntensity":0.0,"stars":0.0,"exposure":1.1122,"wash":1.1378,"warm":0.2444,"vig":0.2667,"ceiling":0.0},{"t":555,"phase":"morning","skyTop":[0.4669,0.6593,0.7824],"skyBottom":[0.8017,0.8098,0.7991],"sunColor":[1.0,0.8719,0.7176],"sunIntensity":2.4444,"ambientColor":[0.8052,0.8499,0.8898],"ambientIntensity":1.3633,"lampIntensity":0.0,"stars":0.0,"exposure":1.1094,"wash":1.1256,"warm":0.2489,"vig":0.2633,"ceiling":0.0},{"t":570,"phase":"morning","skyTop":[0.4601,0.6536,0.7765],"skyBottom":[0.7948,0.8118,0.8105],"sunColor":[1.0,0.8784,0.7294],"sunIntensity":2.4667,"ambientColor":[0.8078,0.8523,0.8915],"ambientIntensity":1.36,"lampIntensity":0.0,"stars":0.0,"exposure":1.1067,"wash":1.1133,"warm":0.2533,"vig":0.26,"ceiling":0.0},{"t":585,"phase":"morning","skyTop":[0.4534,0.6479,0.7706],"skyBottom":[0.7878,0.8137,0.8218],"sunColor":[1.0,0.885,0.7412],"sunIntensity":2.4889,"ambientColor":[0.8105,0.8547,0.8932],"ambientIntensity":1.3567,"lampIntensity":0.0,"stars":0.0,"exposure":1.1039,"wash":1.1011,"warm":0.2578,"vig":0.2567,"ceiling":0.0},{"t":600,"phase":"morning","skyTop":[0.4466,0.6423,0.7647],"skyBottom":[0.7808,0.8157,0.8331],"sunColor":[1.0,0.8915,0.7529],"sunIntensity":2.5111,"ambientColor":[0.8131,0.8571,0.895],"ambientIntensity":1.3533,"lampIntensity":0.0,"stars":0.0,"exposure":1.1011,"wash":1.0889,"warm":0.2622,"vig":0.2533,"ceiling":0.0},{"t":615,"phase":"morning","skyTop":[0.4399,0.6366,0.7588],"skyBottom":[0.7739,0.8176,0.8444],"sunColor":[1.0,0.898,0.7647],"sunIntensity":2.5333,"ambientColor":[0.8157,0.8595,0.8967],"ambientIntensity":1.35,"lampIntensity":0.0,"stars":0.0,"exposure":1.0983,"wash":1.0767,"warm":0.2667,"vig":0.25,"ceiling":0.0},{"t":630,"phase":"morning","skyTop":[0.4331,0.6309,0.7529],"skyBottom":[0.7669,0.8196,0.8558],"sunColor":[1.0,0.9046,0.7765],"sunIntensity":2.5556,"ambientColor":[0.8183,0.8619,0.8985],"ambientIntensity":1.3467,"lampIntensity":0.0,"stars":0.0,"exposure":1.0956,"wash":1.0644,"warm":0.2711,"vig":0.2467,"ceiling":0.0},{"t":645,"phase":"morning","skyTop":[0.4264,0.6253,0.7471],"skyBottom":[0.7599,0.8216,0.8671],"sunColor":[1.0,0.9111,0.7882],"sunIntensity":2.5778,"ambientColor":[0.8209,0.8643,0.9002],"ambientIntensity":1.3433,"lampIntensity":0.0,"stars":0.0,"exposure":1.0928,"wash":1.0522,"warm":0.2756,"vig":0.2433,"ceiling":0.0},{"t":660,"phase":"day","skyTop":[0.4196,0.6196,0.7412],"skyBottom":[0.7529,0.8235,0.8784],"sunColor":[1.0,0.9176,0.8],"sunIntensity":2.6,"ambientColor":[0.8235,0.8667,0.902],"ambientIntensity":1.34,"lampIntensity":0.0,"stars":0.0,"exposure":1.09,"wash":1.04,"warm":0.28,"vig":0.24,"ceiling":0.0},{"t":675,"phase":"day","skyTop":[0.4235,0.6212,0.7433],"skyBottom":[0.7627,0.8214,0.8647],"sunColor":[1.0,0.9112,0.7871],"sunIntensity":2.5625,"ambientColor":[0.8184,0.8604,0.8967],"ambientIntensity":1.3355,"lampIntensity":0.0,"stars":0.0,"exposure":1.0925,"wash":1.05,"warm":0.273,"vig":0.245,"ceiling":0.0},{"t":690,"phase":"day","skyTop":[0.4275,0.6227,0.7455],"skyBottom":[0.7725,0.8192,0.851],"sunColor":[1.0,0.9047,0.7741],"sunIntensity":2.525,"ambientColor":[0.8133,0.8541,0.8914],"ambientIntensity":1.331,"lampIntensity":0.0,"stars":0.0,"exposure":1.095,"wash":1.06,"warm":0.266,"vig":0.25,"ceiling":0.0},{"t":705,"phase":"day","skyTop":[0.4314,0.6243,0.7476],"skyBottom":[0.7824,0.8171,0.8373],"sunColor":[1.0,0.8982,0.7612],"sunIntensity":2.4875,"ambientColor":[0.8082,0.8478,0.8861],"ambientIntensity":1.3265,"lampIntensity":0.0,"stars":0.0,"exposure":1.0975,"wash":1.07,"warm":0.259,"vig":0.255,"ceiling":0.0},{"t":720,"phase":"day","skyTop":[0.4353,0.6259,0.7498],"skyBottom":[0.7922,0.8149,0.8235],"sunColor":[1.0,0.8918,0.7482],"sunIntensity":2.45,"ambientColor":[0.8031,0.8416,0.8808],"ambientIntensity":1.322,"lampIntensity":0.0,"stars":0.0,"exposure":1.1,"wash":1.08,"warm":0.252,"vig":0.26,"ceiling":0.0},{"t":735,"phase":"day","skyTop":[0.4392,0.6275,0.752],"skyBottom":[0.802,0.8127,0.8098],"sunColor":[1.0,0.8853,0.7353],"sunIntensity":2.4125,"ambientColor":[0.798,0.8353,0.8755],"ambientIntensity":1.3175,"lampIntensity":0.0,"stars":0.0,"exposure":1.1025,"wash":1.09,"warm":0.245,"vig":0.265,"ceiling":0.0},{"t":750,"phase":"day","skyTop":[0.4431,0.629,0.7541],"skyBottom":[0.8118,0.8106,0.7961],"sunColor":[1.0,0.8788,0.7224],"sunIntensity":2.375,"ambientColor":[0.7929,0.829,0.8702],"ambientIntensity":1.313,"lampIntensity":0.0,"stars":0.0,"exposure":1.105,"wash":1.1,"warm":0.238,"vig":0.27,"ceiling":0.0},{"t":765,"phase":"day","skyTop":[0.4471,0.6306,0.7563],"skyBottom":[0.8216,0.8084,0.7824],"sunColor":[1.0,0.8724,0.7094],"sunIntensity":2.3375,"ambientColor":[0.7878,0.8227,0.8649],"ambientIntensity":1.3085,"lampIntensity":0.0,"stars":0.0,"exposure":1.1075,"wash":1.11,"warm":0.231,"vig":0.275,"ceiling":0.0},{"t":780,"phase":"day","skyTop":[0.451,0.6322,0.7584],"skyBottom":[0.8314,0.8063,0.7686],"sunColor":[1.0,0.8659,0.6965],"sunIntensity":2.3,"ambientColor":[0.7827,0.8165,0.8596],"ambientIntensity":1.304,"lampIntensity":0.0,"stars":0.0,"exposure":1.11,"wash":1.12,"warm":0.224,"vig":0.28,"ceiling":0.0},{"t":795,"phase":"day","skyTop":[0.4549,0.6337,0.7606],"skyBottom":[0.8412,0.8041,0.7549],"sunColor":[1.0,0.8594,0.6835],"sunIntensity":2.2625,"ambientColor":[0.7776,0.8102,0.8543],"ambientIntensity":1.2995,"lampIntensity":0.0,"stars":0.0,"exposure":1.1125,"wash":1.13,"warm":0.217,"vig":0.285,"ceiling":0.0},{"t":810,"phase":"day","skyTop":[0.4588,0.6353,0.7627],"skyBottom":[0.851,0.802,0.7412],"sunColor":[1.0,0.8529,0.6706],"sunIntensity":2.225,"ambientColor":[0.7725,0.8039,0.849],"ambientIntensity":1.295,"lampIntensity":0.0,"stars":0.0,"exposure":1.115,"wash":1.14,"warm":0.21,"vig":0.29,"ceiling":0.0},{"t":825,"phase":"day","skyTop":[0.4627,0.6369,0.7649],"skyBottom":[0.8608,0.7998,0.7275],"sunColor":[1.0,0.8465,0.6576],"sunIntensity":2.1875,"ambientColor":[0.7675,0.7976,0.8437],"ambientIntensity":1.2905,"lampIntensity":0.0,"stars":0.0,"exposure":1.1175,"wash":1.15,"warm":0.203,"vig":0.295,"ceiling":0.0},{"t":840,"phase":"day","skyTop":[0.4667,0.6384,0.7671],"skyBottom":[0.8706,0.7976,0.7137],"sunColor":[1.0,0.84,0.6447],"sunIntensity":2.15,"ambientColor":[0.7624,0.7914,0.8384],"ambientIntensity":1.286,"lampIntensity":0.0,"stars":0.0,"exposure":1.12,"wash":1.16,"warm":0.196,"vig":0.3,"ceiling":0.0},{"t":855,"phase":"day","skyTop":[0.4706,0.64,0.7692],"skyBottom":[0.8804,0.7955,0.7],"sunColor":[1.0,0.8335,0.6318],"sunIntensity":2.1125,"ambientColor":[0.7573,0.7851,0.8331],"ambientIntensity":1.2815,"lampIntensity":0.0,"stars":0.0,"exposure":1.1225,"wash":1.17,"warm":0.189,"vig":0.305,"ceiling":0.0},{"t":870,"phase":"day","skyTop":[0.4745,0.6416,0.7714],"skyBottom":[0.8902,0.7933,0.6863],"sunColor":[1.0,0.8271,0.6188],"sunIntensity":2.075,"ambientColor":[0.7522,0.7788,0.8278],"ambientIntensity":1.277,"lampIntensity":0.0,"stars":0.0,"exposure":1.125,"wash":1.18,"warm":0.182,"vig":0.31,"ceiling":0.0},{"t":885,"phase":"day","skyTop":[0.4784,0.6431,0.7735],"skyBottom":[0.9,0.7912,0.6725],"sunColor":[1.0,0.8206,0.6059],"sunIntensity":2.0375,"ambientColor":[0.7471,0.7725,0.8225],"ambientIntensity":1.2725,"lampIntensity":0.025,"stars":0.0,"exposure":1.1275,"wash":1.19,"warm":0.175,"vig":0.315,"ceiling":0.0},{"t":900,"phase":"day","skyTop":[0.4824,0.6447,0.7757],"skyBottom":[0.9098,0.789,0.6588],"sunColor":[1.0,0.8141,0.5929],"sunIntensity":2.0,"ambientColor":[0.742,0.7663,0.8173],"ambientIntensity":1.268,"lampIntensity":0.0533,"stars":0.0,"exposure":1.13,"wash":1.2,"warm":0.168,"vig":0.32,"ceiling":0.0},{"t":915,"phase":"day","skyTop":[0.4863,0.6463,0.7778],"skyBottom":[0.9196,0.7869,0.6451],"sunColor":[1.0,0.8076,0.58],"sunIntensity":1.9625,"ambientColor":[0.7369,0.76,0.812],"ambientIntensity":1.2635,"lampIntensity":0.085,"stars":0.0,"exposure":1.1325,"wash":1.21,"warm":0.161,"vig":0.325,"ceiling":0.0638},{"t":930,"phase":"day","skyTop":[0.4902,0.6478,0.78],"skyBottom":[0.9294,0.7847,0.6314],"sunColor":[1.0,0.8012,0.5671],"sunIntensity":1.925,"ambientColor":[0.7318,0.7537,0.8067],"ambientIntensity":1.259,"lampIntensity":0.12,"stars":0.0,"exposure":1.135,"wash":1.22,"warm":0.154,"vig":0.33,"ceiling":0.135},{"t":945,"phase":"day","skyTop":[0.4941,0.6494,0.7822],"skyBottom":[0.9392,0.7825,0.6176],"sunColor":[1.0,0.7947,0.5541],"sunIntensity":1.8875,"ambientColor":[0.7267,0.7475,0.8014],"ambientIntensity":1.2545,"lampIntensity":0.1583,"stars":0.0,"exposure":1.1375,"wash":1.23,"warm":0.147,"vig":0.335,"ceiling":0.2137},{"t":960,"phase":"evening","skyTop":[0.498,0.651,0.7843],"skyBottom":[0.949,0.7804,0.6039],"sunColor":[1.0,0.7882,0.5412],"sunIntensity":1.85,"ambientColor":[0.7216,0.7412,0.7961],"ambientIntensity":1.25,"lampIntensity":0.2,"stars":0.0,"exposure":1.14,"wash":1.24,"warm":0.14,"vig":0.34,"ceiling":0.3},{"t":975,"phase":"evening","skyTop":[0.4584,0.5992,0.7333],"skyBottom":[0.8769,0.7196,0.5749],"sunColor":[1.0,0.7784,0.531],"sunIntensity":1.727,"ambientColor":[0.6792,0.7004,0.7635],"ambientIntensity":1.22,"lampIntensity":0.18,"stars":0.05,"exposure":1.126,"wash":1.218,"warm":0.128,"vig":0.34,"ceiling":0.37},{"t":990,"phase":"evening","skyTop":[0.4188,0.5475,0.6824],"skyBottom":[0.8047,0.6588,0.5459],"sunColor":[1.0,0.7686,0.5208],"sunIntensity":1.604,"ambientColor":[0.6369,0.6596,0.731],"ambientIntensity":1.19,"lampIntensity":0.16,"stars":0.1,"exposure":1.112,"wash":1.196,"warm":0.116,"vig":0.34,"ceiling":0.44},{"t":1005,"phase":"evening","skyTop":[0.3792,0.4957,0.6314],"skyBottom":[0.7325,0.598,0.5169],"sunColor":[1.0,0.7588,0.5106],"sunIntensity":1.481,"ambientColor":[0.5945,0.6188,0.6984],"ambientIntensity":1.16,"lampIntensity":0.14,"stars":0.15,"exposure":1.098,"wash":1.174,"warm":0.104,"vig":0.34,"ceiling":0.51},{"t":1020,"phase":"evening","skyTop":[0.3396,0.4439,0.5804],"skyBottom":[0.6604,0.5373,0.4878],"sunColor":[1.0,0.749,0.5004],"sunIntensity":1.358,"ambientColor":[0.5522,0.578,0.6659],"ambientIntensity":1.13,"lampIntensity":0.12,"stars":0.2,"exposure":1.084,"wash":1.152,"warm":0.092,"vig":0.34,"ceiling":0.58},{"t":1035,"phase":"evening","skyTop":[0.3,0.3922,0.5294],"skyBottom":[0.5882,0.4765,0.4588],"sunColor":[1.0,0.7392,0.4902],"sunIntensity":1.235,"ambientColor":[0.5098,0.5373,0.6333],"ambientIntensity":1.1,"lampIntensity":0.1,"stars":0.25,"exposure":1.07,"wash":1.13,"warm":0.08,"vig":0.34,"ceiling":0.65},{"t":1050,"phase":"evening","skyTop":[0.2604,0.3404,0.4784],"skyBottom":[0.5161,0.4157,0.4298],"sunColor":[1.0,0.7294,0.48],"sunIntensity":1.112,"ambientColor":[0.4675,0.4965,0.6008],"ambientIntensity":1.07,"lampIntensity":0.08,"stars":0.3,"exposure":1.056,"wash":1.108,"warm":0.068,"vig":0.34,"ceiling":0.72},{"t":1065,"phase":"evening","skyTop":[0.2208,0.2886,0.4275],"skyBottom":[0.4439,0.3549,0.4008],"sunColor":[1.0,0.7196,0.4698],"sunIntensity":0.989,"ambientColor":[0.4251,0.4557,0.5682],"ambientIntensity":1.04,"lampIntensity":0.06,"stars":0.35,"exposure":1.042,"wash":1.086,"warm":0.056,"vig":0.34,"ceiling":0.79},{"t":1080,"phase":"evening","skyTop":[0.1812,0.2369,0.3765],"skyBottom":[0.3718,0.2941,0.3718],"sunColor":[1.0,0.7098,0.4596],"sunIntensity":0.866,"ambientColor":[0.3827,0.4149,0.5357],"ambientIntensity":1.01,"lampIntensity":0.04,"stars":0.4,"exposure":1.028,"wash":1.064,"warm":0.044,"vig":0.34,"ceiling":0.86},{"t":1095,"phase":"evening","skyTop":[0.1416,0.1851,0.3255],"skyBottom":[0.2996,0.2333,0.3427],"sunColor":[1.0,0.7,0.4494],"sunIntensity":0.743,"ambientColor":[0.3404,0.3741,0.5031],"ambientIntensity":0.98,"lampIntensity":0.02,"stars":0.45,"exposure":1.014,"wash":1.042,"warm":0.032,"vig":0.34,"ceiling":0.93},{"t":1110,"phase":"night","skyTop":[0.102,0.1333,0.2745],"skyBottom":[0.2275,0.1725,0.3137],"sunColor":[1.0,0.6902,0.4392],"sunIntensity":0.62,"ambientColor":[0.298,0.3333,0.4706],"ambientIntensity":0.95,"lampIntensity":0.0,"stars":0.5,"exposure":1.0,"wash":1.02,"warm":0.02,"vig":0.34,"ceiling":1.0},{"t":1125,"phase":"night","skyTop":[0.0983,0.1294,0.2667],"skyBottom":[0.2191,0.1701,0.3098],"sunColor":[0.9645,0.6821,0.4642],"sunIntensity":0.5962,"ambientColor":[0.2975,0.3331,0.4725],"ambientIntensity":0.9294,"lampIntensity":0.1125,"stars":0.5312,"exposure":1.0063,"wash":0.995,"warm":0.0187,"vig":0.345,"ceiling":0.9375},{"t":1140,"phase":"night","skyTop":[0.0946,0.1255,0.2588],"skyBottom":[0.2108,0.1676,0.3059],"sunColor":[0.9289,0.674,0.4892],"sunIntensity":0.5725,"ambientColor":[0.2971,0.3328,0.4745],"ambientIntensity":0.9087,"lampIntensity":0.225,"stars":0.5625,"exposure":1.0125,"wash":0.97,"warm":0.0175,"vig":0.35,"ceiling":0.875},{"t":1155,"phase":"night","skyTop":[0.0909,0.1216,0.251],"skyBottom":[0.2025,0.1652,0.302],"sunColor":[0.8934,0.6659,0.5142],"sunIntensity":0.5487,"ambientColor":[0.2966,0.3326,0.4765],"ambientIntensity":0.8881,"lampIntensity":0.3375,"stars":0.5938,"exposure":1.0188,"wash":0.945,"warm":0.0163,"vig":0.355,"ceiling":0.8125},{"t":1170,"phase":"night","skyTop":[0.0873,0.1176,0.2431],"skyBottom":[0.1941,0.1627,0.298],"sunColor":[0.8578,0.6578,0.5392],"sunIntensity":0.525,"ambientColor":[0.2961,0.3324,0.4784],"ambientIntensity":0.8675,"lampIntensity":0.45,"stars":0.625,"exposure":1.025,"wash":0.92,"warm":0.015,"vig":0.36,"ceiling":0.75},{"t":1185,"phase":"night","skyTop":[0.0836,0.1137,0.2353],"skyBottom":[0.1858,0.1603,0.2941],"sunColor":[0.8223,0.6498,0.5642],"sunIntensity":0.5012,"ambientColor":[0.2956,0.3321,0.4804],"ambientIntensity":0.8469,"lampIntensity":0.5625,"stars":0.6562,"exposure":1.0312,"wash":0.895,"warm":0.0138,"vig":0.365,"ceiling":0.6875},{"t":1200,"phase":"night","skyTop":[0.0799,0.1098,0.2275],"skyBottom":[0.1775,0.1578,0.2902],"sunColor":[0.7868,0.6417,0.5892],"sunIntensity":0.4775,"ambientColor":[0.2951,0.3319,0.4824],"ambientIntensity":0.8262,"lampIntensity":0.675,"stars":0.6875,"exposure":1.0375,"wash":0.87,"warm":0.0125,"vig":0.37,"ceiling":0.625},{"t":1215,"phase":"night","skyTop":[0.0762,0.1059,0.2196],"skyBottom":[0.1691,0.1554,0.2863],"sunColor":[0.7512,0.6336,0.6142],"sunIntensity":0.4537,"ambientColor":[0.2946,0.3316,0.4843],"ambientIntensity":0.8056,"lampIntensity":0.7875,"stars":0.7188,"exposure":1.0437,"wash":0.845,"warm":0.0112,"vig":0.375,"ceiling":0.5625},{"t":1230,"phase":"night","skyTop":[0.0725,0.102,0.2118],"skyBottom":[0.1608,0.1529,0.2824],"sunColor":[0.7157,0.6255,0.6392],"sunIntensity":0.43,"ambientColor":[0.2941,0.3314,0.4863],"ambientIntensity":0.785,"lampIntensity":0.9,"stars":0.75,"exposure":1.05,"wash":0.82,"warm":0.01,"vig":0.38,"ceiling":0.5},{"t":1245,"phase":"night","skyTop":[0.0689,0.098,0.2039],"skyBottom":[0.1525,0.1505,0.2784],"sunColor":[0.6801,0.6174,0.6642],"sunIntensity":0.4062,"ambientColor":[0.2936,0.3311,0.4882],"ambientIntensity":0.7644,"lampIntensity":1.0125,"stars":0.7812,"exposure":1.0563,"wash":0.795,"warm":0.0088,"vig":0.385,"ceiling":0.4375},{"t":1260,"phase":"night","skyTop":[0.0652,0.0941,0.1961],"skyBottom":[0.1441,0.148,0.2745],"sunColor":[0.6446,0.6093,0.6892],"sunIntensity":0.3825,"ambientColor":[0.2931,0.3309,0.4902],"ambientIntensity":0.7437,"lampIntensity":1.125,"stars":0.8125,"exposure":1.0625,"wash":0.77,"warm":0.0075,"vig":0.39,"ceiling":0.375},{"t":1275,"phase":"night","skyTop":[0.0615,0.0902,0.1882],"skyBottom":[0.1358,0.1456,0.2706],"sunColor":[0.6091,0.6012,0.7142],"sunIntensity":0.3588,"ambientColor":[0.2926,0.3306,0.4922],"ambientIntensity":0.7231,"lampIntensity":1.2375,"stars":0.8438,"exposure":1.0688,"wash":0.745,"warm":0.0063,"vig":0.395,"ceiling":0.3125},{"t":1290,"phase":"night","skyTop":[0.0578,0.0863,0.1804],"skyBottom":[0.1275,0.1431,0.2667],"sunColor":[0.5735,0.5931,0.7392],"sunIntensity":0.335,"ambientColor":[0.2922,0.3304,0.4941],"ambientIntensity":0.7025,"lampIntensity":1.35,"stars":0.875,"exposure":1.075,"wash":0.72,"warm":0.005,"vig":0.4,"ceiling":0.25},{"t":1305,"phase":"night","skyTop":[0.0542,0.0824,0.1725],"skyBottom":[0.1191,0.1407,0.2627],"sunColor":[0.538,0.585,0.7642],"sunIntensity":0.3112,"ambientColor":[0.2917,0.3301,0.4961],"ambientIntensity":0.6819,"lampIntensity":1.4625,"stars":0.9062,"exposure":1.0813,"wash":0.695,"warm":0.0037,"vig":0.405,"ceiling":0.1875},{"t":1320,"phase":"night","skyTop":[0.0505,0.0784,0.1647],"skyBottom":[0.1108,0.1382,0.2588],"sunColor":[0.5025,0.577,0.7892],"sunIntensity":0.2875,"ambientColor":[0.2912,0.3299,0.498],"ambientIntensity":0.6613,"lampIntensity":1.575,"stars":0.9375,"exposure":1.0875,"wash":0.67,"warm":0.0025,"vig":0.41,"ceiling":0.125},{"t":1335,"phase":"night","skyTop":[0.0468,0.0745,0.1569],"skyBottom":[0.1025,0.1358,0.2549],"sunColor":[0.4669,0.5689,0.8142],"sunIntensity":0.2637,"ambientColor":[0.2907,0.3297,0.5],"ambientIntensity":0.6406,"lampIntensity":1.6875,"stars":0.9688,"exposure":1.0938,"wash":0.645,"warm":0.0013,"vig":0.415,"ceiling":0.0625},{"t":1350,"phase":"late_night","skyTop":[0.0431,0.0706,0.149],"skyBottom":[0.0941,0.1333,0.251],"sunColor":[0.4314,0.5608,0.8392],"sunIntensity":0.24,"ambientColor":[0.2902,0.3294,0.502],"ambientIntensity":0.62,"lampIntensity":1.8,"stars":1.0,"exposure":1.1,"wash":0.62,"warm":0.0,"vig":0.42,"ceiling":0.0},{"t":1365,"phase":"late_night","skyTop":[0.0431,0.0706,0.149],"skyBottom":[0.0941,0.1333,0.251],"sunColor":[0.4314,0.5608,0.8392],"sunIntensity":0.24,"ambientColor":[0.2902,0.3294,0.502],"ambientIntensity":0.62,"lampIntensity":1.8,"stars":1.0,"exposure":1.1,"wash":0.62,"warm":0.0,"vig":0.42,"ceiling":0.0},{"t":1380,"phase":"late_night","skyTop":[0.0431,0.0706,0.149],"skyBottom":[0.0941,0.1333,0.251],"sunColor":[0.4314,0.5608,0.8392],"sunIntensity":0.24,"ambientColor":[0.2902,0.3294,0.502],"ambientIntensity":0.62,"lampIntensity":1.8,"stars":1.0,"exposure":1.1,"wash":0.62,"warm":0.0,"vig":0.42,"ceiling":0.0},{"t":1395,"phase":"late_night","skyTop":[0.0431,0.0706,0.149],"skyBottom":[0.0941,0.1333,0.251],"sunColor":[0.4314,0.5608,0.8392],"sunIntensity":0.24,"ambientColor":[0.2902,0.3294,0.502],"ambientIntensity":0.62,"lampIntensity":1.8,"stars":1.0,"exposure":1.1,"wash":0.62,"warm":0.0,"vig":0.42,"ceiling":0.0},{"t":1410,"phase":"late_night","skyTop":[0.0431,0.0706,0.149],"skyBottom":[0.0941,0.1333,0.251],"sunColor":[0.4314,0.5608,0.8392],"sunIntensity":0.24,"ambientColor":[0.2902,0.3294,0.502],"ambientIntensity":0.62,"lampIntensity":1.8,"stars":1.0,"exposure":1.1,"wash":0.62,"warm":0.0,"vig":0.42,"ceiling":0.0},{"t":1425,"phase":"late_night","skyTop":[0.0431,0.0706,0.149],"skyBottom":[0.0941,0.1333,0.251],"sunColor":[0.4314,0.5608,0.8392],"sunIntensity":0.24,"ambientColor":[0.2902,0.3294,0.502],"ambientIntensity":0.62,"lampIntensity":1.8,"stars":1.0,"exposure":1.1,"wash":0.62,"warm":0.0,"vig":0.42,"ceiling":0.0},{"t":1440,"phase":"late_night","skyTop":[0.0431,0.0706,0.149],"skyBottom":[0.0941,0.1333,0.251],"sunColor":[0.4314,0.5608,0.8392],"sunIntensity":0.24,"ambientColor":[0.2902,0.3294,0.502],"ambientIntensity":0.62,"lampIntensity":1.8,"stars":1.0,"exposure":1.1,"wash":0.62,"warm":0.0,"vig":0.42,"ceiling":0.0}],"labels":{"dawn":"\u591c\u660e\u3051","morning":"\u671d","day":"\u663c","evening":"\u5915\u65b9","night":"\u591c","late_night":"\u6df1\u591c"}}</script>
+<script type="application/json" id="layout-data">{"deskTopY":0.748,"minSeparation":0.16,"scaleRange":[0.7,1.45],"corridor":{"z_min":-1.3,"half_width":0.75},"surfaces":{"desk":{"x":[-1.35,1.35],"z":[-0.48,0.42],"y":0.748,"yRange":null},"floor":{"x":[-4.3,4.3],"z":[-2.3,2.6],"y":0.012,"yRange":null},"wall":{"x":[-4.3,4.3],"z":[-2.39,-2.39],"y":null,"yRange":[0.9,3.0]}},"rows":[{"id":"lamp","surface":"desk","kind":"lamp","x":-1.22,"z":-0.42,"ry":0.18,"scale":1.0},{"id":"books","surface":"desk","kind":"books","x":-0.95,"z":-0.3,"ry":0.42,"scale":1.0},{"id":"mug","surface":"desk","kind":"mug","x":-0.55,"z":0.28,"ry":0.0,"scale":1.0},{"id":"laptop","surface":"desk","kind":"laptop","x":0.34,"z":-0.3,"ry":-0.24,"scale":1.0},{"id":"rug","surface":"floor","kind":"rug","x":0.55,"z":0.15,"ry":0.1,"scale":1.0},{"id":"plant","surface":"floor","kind":"plant","x":-2.35,"z":1.55,"ry":0.0,"scale":1.25},{"id":"clock","surface":"wall","kind":"clock","x":2.55,"y":2.5,"z":-2.39,"ry":0.0,"scale":1.0},{"id":"poster_a","surface":"wall","kind":"poster","x":-1.05,"y":1.66,"z":-2.39,"ry":0.0,"scale":1.0},{"id":"poster_b","surface":"wall","kind":"poster","x":-0.45,"y":1.48,"z":-2.39,"ry":0.0,"scale":1.0},{"id":"shelf","surface":"wall","kind":"shelf","x":-3.55,"y":2.2,"z":-2.39,"ry":0.0,"scale":1.0},{"id":"chair","surface":"floor","kind":"chair","x":0.0,"z":-1.02,"ry":0.0,"scale":1.0,"structural":true,"seat_role":"seat","seat_y":0.45}],"assets":{},"backdrop":null}</script>
+<script id="pose-data" type="application/json">{"pose":{"seatY":0.45,"deskTopY":0.748,"bodyZ":-0.86,"headR":0.105,"handR":0.052,"joints":{"pelvis":[0.0,0.47,-0.86],"chest":[0.0,0.9506,-0.7222],"head":[0.0,1.0371,-0.6974],"shoulderL":[-0.185,0.9306,-0.7122],"elbowL":[-0.185,0.7132,-0.5279],"handL":[0.245,0.803,-0.3],"shoulderR":[0.185,0.9306,-0.7122],"elbowR":[0.185,0.7132,-0.5279],"handR":[0.355,0.803,-0.3],"hipL":[-0.1,0.47,-0.84],"kneeL":[-0.1,0.43,-0.52],"footL":[-0.11,0.015,-0.76],"hipR":[0.1,0.47,-0.84],"kneeR":[0.1,0.43,-0.52],"footR":[0.11,0.015,-0.76]},"reach":{"L":0.4315,"R":0.4315}},"motions":{"idle":[{"joint":"body","axis":"y","amp":0.006,"freq":0.28,"phase":0.0},{"joint":"head","axis":"z","amp":0.03,"freq":0.09,"phase":0.7},{"joint":"head","axis":"x","amp":0.012,"freq":0.05,"phase":1.9}],"work":[{"joint":"body","axis":"y","amp":0.004,"freq":0.33,"phase":0.0},{"joint":"head","axis":"z","amp":0.02,"freq":0.12,"phase":0.4},{"joint":"handL","axis":"y","amp":0.009,"freq":4.1,"phase":0.0},{"joint":"handR","axis":"y","amp":0.009,"freq":3.7,"phase":1.1},{"joint":"elbowL","axis":"y","amp":0.004,"freq":4.1,"phase":0.2},{"joint":"elbowR","axis":"y","amp":0.004,"freq":3.7,"phase":1.3}],"done":[{"joint":"body","axis":"y","amp":0.01,"freq":0.45,"phase":0.0},{"joint":"head","axis":"z","amp":0.01,"freq":0.2,"phase":0.0},{"joint":"head","axis":"x","amp":0.03,"freq":0.18,"phase":0.0}],"fail":[{"joint":"body","axis":"z","amp":0.02,"freq":2.6,"phase":0.0},{"joint":"head","axis":"z","amp":0.045,"freq":2.2,"phase":0.6}]}}</script>
+<script id="asset-data" type="application/json">{}</script>
+<script id="surface-data" type="application/json">{"floor":{"repeat":[6.0,6.0],"roughness":0.95,"maps":{"albedo":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\floor_albedo.jpg","ao":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\floor_ao.jpg","normal":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\floor_normal.jpg","roughness":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\floor_roughness.jpg"}},"wall.back":{"repeat":[3.0,1.6],"roughness":0.95,"maps":{"albedo":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\wall_back_albedo.jpg","normal":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\wall_back_normal.jpg","roughness":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\wall_back_roughness.jpg"}},"wall.left":{"repeat":[2.4,1.6],"roughness":0.95,"maps":{"albedo":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\wall_left_albedo.jpg","normal":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\wall_left_normal.jpg","roughness":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\wall_left_roughness.jpg"}},"ceiling":{"repeat":[2.0,2.0],"roughness":0.95,"maps":{"albedo":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\ceiling_albedo.jpg","normal":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\ceiling_normal.jpg","roughness":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\ceiling_roughness.jpg"}},"desk":{"repeat":[2.0,1.0],"roughness":0.8,"maps":{"albedo":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\desk_albedo.jpg","normal":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\desk_normal.jpg","roughness":"A:\\workspace\\harness\\ui\\screens\\assets\\surfaces\\desk_roughness.jpg"}}}</script>
+<script id="body-fit">
+/* 骨長から「どう合わせるか」を出す。式・基準値は pose.fit_body / fit_json と同一で、
+   ここは実測値（モデルごとに違う）を入れるだけ。数値は一切書かない。 */
+var BodyFit=(()=>{
+  const len=a=>Math.sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]);
+  function measure(node){
+    const wp=k=>{const b=node(k); if(!b) return null; b.updateWorldMatrix(true,false);
+      const v={x:0,y:0,z:0}; b.getWorldPosition(v); return [v.x,v.y,v.z];};
+    const g=(a,b)=>{const p=wp(a),q=wp(b); return (p&&q)?len([p[0]-q[0],p[1]-q[1],p[2]-q[2]]):0;};
+    const m={};
+    const hip=g('hips','leftUpperLeg');   if(hip>0.01)  m.hipsToHip=hip;
+    const thigh=g('leftUpperLeg','leftLowerLeg'); if(thigh>0.01) m.thigh=thigh;
+    const shin=g('leftLowerLeg','leftFoot');      if(shin>0.05)  m.shin=shin;
+    const footLen=g('leftFoot','leftToes');
+    const ankleY=(wp('leftFoot')||[0,0.076,0])[1];
+    m.ankle=footLen>0.02?Math.min(0.12,0.55*footLen):Math.max(0.04,ankleY);
+    const ua=g('leftUpperArm','leftLowerArm'); if(ua>0.02) m.upperArm=ua;
+    const fa=g('leftLowerArm','leftHand');     if(fa>0.02) m.foreArm=fa;
+    const torso=g('hips','chest')||g('spine','chest')||g('neck','chest');
+    if(torso>0.1) m.torso=torso;
+    return m;
+  }
+  function solve(spec,m){
+    const b=Object.assign({},spec.bones,m||{});
+    const leg=b.shin+b.ankle-b.hipsToHip;
+    const sLeg=leg>1e-6?spec.seatY/leg:1;
+    const s=Math.min(1+spec.maxScale,Math.max(1-spec.maxScale,sLeg));
+    let seat=spec.seatY, seatMoved=false;
+    if(Math.abs(sLeg-1)>spec.maxScale && spec.allowSeat){
+      seat=Math.min(spec.seatY+spec.maxSeat,Math.max(spec.seatY-spec.maxSeat,leg*s));
+      seatMoved=Math.abs(seat-spec.seatY)>1e-6;
+    }
+    const foot=seat+s*(b.hipsToHip-b.shin-b.ankle);
+    const shY=seat+s*b.hipsToHip+s*b.torso*Math.cos(spec.lean)-0.02;
+    const torsoZ=s*b.torso*Math.sin(spec.lean);
+    let bodyZ=spec.bodyZ, slid=false;
+    const dy=spec.hand.y-shY;
+    let dz=Math.abs(spec.hand.z-(bodyZ+torsoZ));
+    let req=Math.hypot(dy,dz);
+    const allow=s*(b.upperArm+b.foreArm)*0.995;
+    if(req>allow){
+      const dzMax=Math.sqrt(Math.max(0,allow*allow-dy*dy));
+      const slide=Math.min(spec.maxSlide,Math.max(0,dz-dzMax));
+      if(slide>0){bodyZ+=slide; slid=true; dz=Math.abs(spec.hand.z-(bodyZ+torsoZ)); req=Math.hypot(dy,dz);}
+    }
+    const gap=Math.max(0,req-allow);
+    let verdict='fit';
+    if(gap>0.001)verdict='unreachable';
+    else if(Math.abs(foot)>0.012)verdict='floor';
+    else if(seatMoved)verdict='seat';
+    else if(slid)verdict='slide';
+    return {scale:s,seatY:seat,bodyZ:bodyZ,foot:foot,hand:gap,verdict:verdict,
+            scaleRequired:sLeg,reachRequired:req,reachAllowed:allow};
+  }
+  return {measure:measure,solve:solve};
+})();
+</script>
+<script id="seated-solver">
+/* 座位ソルバー（純JS。threeに依存しない。式は pose.py の solve_seated と同一）
+   目的: 初期ポーズがT/A/既に座位のどれでも、骨の向きを目標へ合わせる。
+   意図: 角度の加算は初期姿勢に依存して破綻する。向きの差分で当てる。
+   参照: SPEC-UI-100 / harness/ui/pose.py */
+var SeatedSolver=(()=>{
+  const mul=(a,b)=>[
+    a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],
+    a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],
+    a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],
+    a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]];
+  const conj=q=>[-q[0],-q[1],-q[2],q[3]];
+  const rot=(q,v)=>{
+    const [x,y,z,w]=q,[vx,vy,vz]=v;
+    const tx=2*(y*vz-z*vy), ty=2*(z*vx-x*vz), tz=2*(x*vy-y*vx);
+    return [vx+w*tx+(y*tz-z*ty), vy+w*ty+(z*tx-x*tz), vz+w*tz+(x*ty-y*tx)];
+  };
+  const norm=v=>{const L=Math.hypot(v[0],v[1],v[2])||1;return [v[0]/L,v[1]/L,v[2]/L];};
+  const fromTo=(u,v)=>{
+    u=norm(u);v=norm(v);
+    const d=u[0]*v[0]+u[1]*v[1]+u[2]*v[2];
+    if(d<-0.999999){
+      const ax=Math.abs(u[0])<0.9?[1,0,0]:[0,1,0];
+      let c=[u[1]*ax[2]-u[2]*ax[1],u[2]*ax[0]-u[0]*ax[2],u[0]*ax[1]-u[1]*ax[0]];
+      c=norm(c);return [c[0],c[1],c[2],0];
+    }
+    const c=[u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
+    const w=1+d, L=Math.hypot(c[0],c[1],c[2],w)||1;
+    return [c[0]/L,c[1]/L,c[2]/L,w/L];
+  };
+  const ID=[0,0,0,1];
+  /* rest: {bone:[x,y,z,w]} 初期ローカル回転 / 戻り値もローカル回転 */
+  function solve(spec,rest){
+    const order=spec.order, parent=spec.parent, dirs=spec.dirs;
+    const restWorld={}, out={}, newWorld={};
+    for(const n of order){
+      const q=(rest[n]||ID).slice();
+      restWorld[n]=parent[n]?mul(restWorld[parent[n]],q):q;
+    }
+    for(const n of order){
+      const pw=parent[n]?newWorld[parent[n]]:ID;
+      const tgt=dirs[n];
+      if(!tgt){
+        const q=(rest[n]||ID).slice();
+        out[n]=q; newWorld[n]=mul(pw,q); continue;
+      }
+      const rw=restWorld[n];
+      const cur=rot(rw,[0,1,0]);
+      const want=mul(fromTo(cur,tgt),rw);
+      out[n]=mul(conj(pw),want); newWorld[n]=want;
+    }
+    return out;
+  }
+  return {solve};
+})();
+</script>
+<script id="seated-data" type="application/json">{"referenceHeight":1.62,"seatY":0.45,"hipAboveSeat":0.1,"facingZ":-1.0,"order":["hips","spine","chest","neck","head","leftUpperLeg","leftLowerLeg","leftFoot","rightUpperLeg","rightLowerLeg","rightFoot","leftUpperArm","leftLowerArm","leftHand","rightUpperArm","rightLowerArm","rightHand"],"parent":{"spine":"hips","chest":"spine","neck":"chest","head":"neck","leftUpperLeg":"hips","leftLowerLeg":"leftUpperLeg","leftFoot":"leftLowerLeg","rightUpperLeg":"hips","rightLowerLeg":"rightUpperLeg","rightFoot":"rightLowerLeg","leftUpperArm":"chest","leftLowerArm":"leftUpperArm","leftHand":"leftLowerArm","rightUpperArm":"chest","rightLowerArm":"rightUpperArm","rightHand":"rightLowerArm"},"dirs":{"spine":[0.0,0.98744,-0.15799],"chest":[0.0,0.994,-0.10934],"neck":[0.0,0.99756,-0.06983],"head":[0.0,0.9998,-0.02],"leftUpperLeg":[0.14071,-0.1005,-0.98494],"rightUpperLeg":[-0.14071,-0.1005,-0.98494],"leftLowerLeg":[0.01974,-0.98725,-0.15796],"rightLowerLeg":[-0.01974,-0.98725,-0.15796],"leftFoot":[0.02007,-0.30107,-0.95339],"rightFoot":[-0.02007,-0.30107,-0.95339],"leftUpperArm":[0.21974,-0.71914,-0.65921],"rightUpperArm":[-0.21974,-0.71914,-0.65921],"leftLowerArm":[0.09986,-0.61913,-0.77891],"rightLowerArm":[-0.09986,-0.61913,-0.77891],"leftHand":[0.06015,-0.55138,-0.83208],"rightHand":[-0.06015,-0.55138,-0.83208]},"hipsDropM":-0.3086}</script>
+<script id="seat-data" type="application/json">{"y":0.45,"range":[0.34,0.56],"item":"chair"}</script>
+<script id="fit-data" type="application/json">{"seatY":0.45,"deskTopY":0.748,"bodyZ":-0.86,"lean":0.2792526803190927,"hand":{"x":0.3,"y":0.803,"z":-0.3},"bones":{"thigh":0.4,"shin":0.429,"ankle":0.076,"hipsToHip":0.055,"torso":0.5,"upperArm":0.285,"foreArm":0.245},"maxScale":0.04,"maxSeat":0.03,"maxSlide":0.06,"allowSeat":true}</script>
+<script type="importmap">
+{"imports":{"three":"./assets/vendor/three.module.js","three/addons/":"./assets/vendor/jsm/","three-vrm":"https://unpkg.com/@pixiv/three-vrm@3.4.0/lib/three-vrm.module.js"}}
+</script>
+<script>window.addEventListener('error',e=>{const d=document.createElement('pre');d.style.cssText='position:fixed;left:0;top:0;z-index:99;background:#000;color:#f66;font-size:14px;padding:8px;max-width:90vw;white-space:pre-wrap';d.textContent='JS: '+e.message;document.body.appendChild(d);});</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+
+const DATA = JSON.parse(document.getElementById('ts-data').textContent);
+const ROWS = DATA.rows, STEP = DATA.step, LABELS = DATA.labels;
+const PRESET = null;
+/* VRMスロット: 実機は window.SYSdata.avatar_url の .vrm を差し込む。
+   無ければ下のプレースホルダ人型がそのまま出る（画面は常に成立する）。 */
+const BUILD_AVATAR = null;
+const VRM_URL = (window.SYSdata && window.SYSdata.avatar_url) || BUILD_AVATAR || null;
+
+/* ---- 光の解決：Pythonが作った表を読むだけ（色をJSに書かない） ---- */
+const COL = ['skyTop','skyBottom','sunColor','ambientColor'];
+function lerpRow(a,b,t){
+  const o={phase:t<0.5?a.phase:b.phase};
+  for(const k of COL) o[k]=a[k].map((v,i)=>v+(b[k][i]-v)*t);
+  for(const k of ['sunIntensity','ambientIntensity','lampIntensity','stars','exposure','wash','warm','vig','ceiling'])
+    o[k]=a[k]+(b[k]-a[k])*t;
+  return o;
+}
+function resolve(min){
+  const m=((min%1440)+1440)%1440;
+  const i=Math.min(Math.floor(m/STEP),ROWS.length-2);
+  const a=ROWS[i], b=ROWS[i+1];
+  return lerpRow(a,b,(m-a.t)/(b.t-a.t||1));
+}
+function nowMinutes(){
+  const s = window.SYSdata || window.SYS_DATA || null;
+  if (s && typeof s.local_time === 'string'){
+    const d = new Date(s.local_time);
+    if(!isNaN(d)) return {m:d.getHours()*60+d.getMinutes(), src:'SYSDATA'};
+  }
+  if (s && Number.isInteger(s.hour)) return {m:s.hour*60+(s.minute||0), src:'SYSDATA'};
+  const d=new Date();
+  return {m:d.getHours()*60+d.getMinutes(), src:'CLOCK'};
+}
+
+/* ---- 描画 ---- */
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+
+const scene=new THREE.Scene();
+scene.fog=new THREE.FogExp2(0x0B0E16,0.035);
+const camera=new THREE.PerspectiveCamera(40,innerWidth/innerHeight,.1,80);
+const CAM0=new THREE.Vector3(-3.06,1.44,1.92);
+camera.position.copy(CAM0);
+const target=new THREE.Vector3(0.64,1.12,-0.92);
+camera.lookAt(target);
+
+const TINTABLE=[];
+const M=(c,r=.85,extra={})=>{const m=new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:0,...extra});
+  m.userData.base=new THREE.Color(c);TINTABLE.push(m);return m;};
+let boxParent=scene;
+const box=(w,h,d,c,x,y,z,mat)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat||M(c));
+  m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;boxParent.add(m);return m;};
+
+/* 部屋 */
+const shellGroup=new THREE.Group();scene.add(shellGroup);boxParent=shellGroup;
+const floorMat=M(0x4a4034,.95);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(24,24),floorMat);
+floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;shellGroup.add(floor);
+const backMat=M(0x3a3348,.95);
+const back=box(15,7,.2,0x3a3348,0,3.4,-2.5,backMat);
+const leftMat=M(0x352e42,.95);
+const left=box(.2,7,12,0x352e42,-4.6,3.4,2.5,leftMat);
+const rug=new THREE.Mesh(new THREE.CircleGeometry(2.5,56),M(0x3a2c3f,1));
+rug.rotation.x=-Math.PI/2;rug.position.set(0,.012,.4);rug.receiveShadow=true;shellGroup.add(rug);
+boxParent=scene;  /* ここから先は構造でなく家具 */
+
+const contactTex=(()=>{const c=document.createElement('canvas');c.width=c.height=128;
+  const x=c.getContext('2d');
+  const g=x.createRadialGradient(64,64,6,64,64,62);
+  g.addColorStop(0,'rgba(0,0,0,.62)');g.addColorStop(.55,'rgba(0,0,0,.26)');g.addColorStop(1,'rgba(0,0,0,0)');
+  x.fillStyle=g;x.fillRect(0,0,128,128);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;})();
+const contact=(w,d,x,z,op=.75,y=.015)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,d),
+  new THREE.MeshBasicMaterial({map:contactTex,transparent:true,opacity:op,depthWrite:false}));
+  m.rotation.x=-Math.PI/2;m.position.set(x,y,z);shellGroup.add(m);return m;};
+contact(4.2,2.4,0,-.05);   /* 机の接地 */
+contact(1.4,1.4,1.75,.55,.55);  /* 椅子まわり */
+
+/* 天井ライト（シーリング）：18:30 の主光源。22:30 はランプに譲る */
+const ceilMat=new THREE.MeshStandardMaterial({color:0xE8E2D6,roughness:.6,
+  emissive:0xFFE9C8,emissiveIntensity:0,side:THREE.DoubleSide});
+const ceilDisc=new THREE.Mesh(new THREE.CircleGeometry(.40,40),ceilMat);
+ceilDisc.rotation.x=Math.PI/2;ceilDisc.position.set(.10,2.80,-.40);scene.add(ceilDisc);
+const ceilRing=new THREE.Mesh(new THREE.TorusGeometry(.41,.014,8,40),M(0x8d8796,.5));
+ceilRing.rotation.x=Math.PI/2;ceilRing.position.copy(ceilDisc.position);scene.add(ceilRing);
+const ceilLight=new THREE.PointLight(0xFFE7C4,0,9,1.7);
+ceilLight.position.set(.10,2.62,-.40);ceilLight.castShadow=true;ceilLight.shadow.mapSize.set(1024,1024);
+scene.add(ceilLight);
+
+/* 机・椅子 */
+const wood=M(0x5a4232,.8);
+const deskMat=M(0x5a4232,.8);
+box(2.9,.08,1.1,0x5a4232,0,.70,-.05,deskMat);
+box(.08,.68,.95,0x4a3628,-1.25,.34,-.05);box(.08,.68,.95,0x4a3628,1.25,.34,-.05);
+box(.08,.68,.95,0x4a3628,-.75,.34,-.05);box(.08,.68,.95,0x4a3628,.75,.34,-.05);
+/* 椅子: 座面高は room_layout.seat_json() が持つ。体の逆算結果を setSeat() で受ける */
+const SEATDATA=JSON.parse(document.getElementById('seat-data').textContent);
+const SEATRANGE=SEATDATA.range, seatTop=SEATDATA.y;
+const chairGroup=new THREE.Group();chairGroup.name='chair';scene.add(chairGroup);boxParent=chairGroup;
+box(.66,.10,.58,0x3b3346,0,seatTop-.05,-1.02);
+box(.66,.78,.10,0x3b3346,0,seatTop+.39,-1.33);
+boxParent=scene;
+function setSeat(y){
+  y=Math.min(Math.max(Number(y),SEATRANGE[0]),SEATRANGE[1]);
+  chairGroup.position.y=+(y-seatTop).toFixed(4);
+  document.body.dataset.seatY=y.toFixed(3);
+}
+setSeat(seatTop);
+
+/* 窓 */
+const skyMat=new THREE.ShaderMaterial({
+  uniforms:{uTop:{value:new THREE.Color()},uBot:{value:new THREE.Color()}},
+  vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`uniform vec3 uTop;uniform vec3 uBot;varying vec2 vUv;
+    void main(){vec3 c=mix(uBot,uTop,smoothstep(0.,1.,vUv.y));
+    c*=1.0-0.35*pow(abs(vUv.x-0.5)*2.,2.);gl_FragColor=vec4(c,1.);}`
+});
+const sky=new THREE.Mesh(new THREE.PlaneGeometry(2.0,1.55),skyMat);
+sky.position.set(-1.55,2.12,-2.39);scene.add(sky);
+const frameMat=M(0x3a3444,.7);
+box(2.16,.08,.10,0x3a3444,-1.55,2.93,-2.37);box(2.16,.08,.10,0x3a3444,-1.55,1.31,-2.37);
+box(.08,1.70,.10,0x3a3444,-2.63,2.12,-2.37);box(.08,1.70,.10,0x3a3444,-.47,2.12,-2.37);
+box(.05,1.62,.08,0x3a3444,-1.55,2.12,-2.36);box(2.06,.05,.08,0x3a3444,-1.55,2.12,-2.36);
+
+/* 星と月 */
+const starGeo=new THREE.BufferGeometry();
+const sp=[];for(let i=0;i<70;i++){sp.push(-2.4+Math.random()*1.7,1.4+Math.random()*1.4,-2.36);}
+starGeo.setAttribute('position',new THREE.Float32BufferAttribute(sp,3));
+const starMat=new THREE.PointsMaterial({color:0xFFF3D0,size:.022,transparent:true,opacity:0,depthWrite:false});
+const stars=new THREE.Points(starGeo,starMat);scene.add(stars);
+const moonMat=new THREE.MeshBasicMaterial({color:0xdfe6ff,transparent:true,opacity:.9});
+const moon=new THREE.Mesh(new THREE.CircleGeometry(.13,32),moonMat);moon.position.set(-1.2,2.55,-2.35);scene.add(moon);
+
+/* ---- 家具: 配置JSONから組む（位置の正は room_layout.py） ----
+   ここだけが「後から動かせる物」。机・椅子・壁・窓は構造なので動かさない。 */
+const LAYOUT=JSON.parse(document.getElementById('layout-data').textContent);
+const SURF=LAYOUT.surfaces, PROPS={}, PICKABLE=[];
+const surfY=r=>SURF[r.surface].y===null?r.y:SURF[r.surface].y;
+
+const shadeMat=new THREE.MeshStandardMaterial({color:0x2f2a33,roughness:.6,
+  side:THREE.DoubleSide,emissive:0xffc07a,emissiveIntensity:0});
+const bulbMat=new THREE.MeshBasicMaterial({color:0xFFE6B8});
+/* 距離10・減衰1.6：近接の白飛びを抑え、机の広がりは保つ（IMPL-UI-107） */
+const lampLight=new THREE.PointLight(0xffc07a,10,10,1.6);
+lampLight.castShadow=true;lampLight.shadow.mapSize.set(512,512);scene.add(lampLight);
+
+const BUILD={
+  chair(){return new THREE.Group();},  /* 椅子は構造（chairGroup）。家具ループからは空で返す */
+  lamp(){const g=new THREE.Group();
+    const base=new THREE.Mesh(new THREE.CylinderGeometry(.13,.15,.03,20),M(0x3a3444,.5));
+    base.position.y=.015;g.add(base);
+    const pole=new THREE.Mesh(new THREE.CylinderGeometry(.016,.016,.46,10),M(0x3a3444,.5));
+    pole.position.y=.25;g.add(pole);
+    const shade=new THREE.Mesh(new THREE.CylinderGeometry(.10,.17,.17,20,1,true),shadeMat);
+    shade.position.y=.50;g.add(shade);
+    const bulb=new THREE.Mesh(new THREE.SphereGeometry(.045,16,12),bulbMat);
+    bulb.position.y=.42;g.add(bulb);return g;},
+  mug(){const g=new THREE.Group();
+    const c=new THREE.Mesh(new THREE.CylinderGeometry(.05,.045,.10,18),M(0xD9C2E9,.6));
+    c.position.y=.05;c.castShadow=true;g.add(c);return g;},
+  books(){const g=new THREE.Group();
+    [[.05,.30,.22,0x6b4a66,.025],[.045,.28,.20,0x8a7f96,.072],[.04,.26,.19,0x46557f,.114]]
+      .forEach(([h,w,d,c,y])=>{const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),M(c,.9));
+        b.position.y=y;b.castShadow=true;g.add(b);});return g;},
+  laptop(){const g=new THREE.Group();
+    const base=new THREE.Mesh(new THREE.BoxGeometry(.46,.022,.34),M(0x22232c,.7));
+    base.position.y=.011;base.castShadow=true;g.add(base);
+    const lid=new THREE.Mesh(new THREE.BoxGeometry(.44,.28,.025),M(0x1b1c24,.7));
+    lid.position.set(0,.15,-.16);lid.rotation.x=-.26;lid.castShadow=true;g.add(lid);
+    const scr=new THREE.Mesh(new THREE.PlaneGeometry(.40,.24),
+      new THREE.MeshBasicMaterial({color:0x2f4a5e}));
+    scr.position.set(0,.151,-.146);scr.rotation.x=-.26;g.add(scr);return g;},
+  rug(){const g=new THREE.Group();
+    const r=new THREE.Mesh(new THREE.CircleGeometry(.62,48),M(0x3a2c3f,1));
+    r.rotation.x=-Math.PI/2;r.position.y=.001;r.receiveShadow=true;g.add(r);return g;},
+  plant(){const g=new THREE.Group();
+    const pot=new THREE.Mesh(new THREE.CylinderGeometry(.12,.09,.20,16),M(0x6b4a3f,.9));
+    pot.position.y=.10;pot.castShadow=true;g.add(pot);
+    for(let i=0;i<5;i++){const leaf=new THREE.Mesh(new THREE.ConeGeometry(.10,.42,7),M(0x3f6b52,.9));
+      const a=i/5*Math.PI*2;leaf.position.set(Math.cos(a)*.07,.42,Math.sin(a)*.07);
+      leaf.rotation.set(Math.sin(a)*.35,0,-Math.cos(a)*.35);leaf.castShadow=true;g.add(leaf);}
+    return g;},
+  clock(){const g=new THREE.Group();
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(.23,.012,8,32),M(0x9a93a8,.5));
+    g.add(ring);
+    const hands=[];
+    for(let i=0;i<2;i++){const h=new THREE.Mesh(new THREE.BoxGeometry(.014,i?.17:.10,.006),M(0xEDE7F2,.5));
+      h.geometry.translate(0,i?.085:.05,0);h.position.z=.012;g.add(h);hands.push(h);}
+    g.userData.hands=hands;return g;},
+  poster(){const g=new THREE.Group();
+    const f=new THREE.Mesh(new THREE.BoxGeometry(.62,.86,.02),M(0x3a2c3f,.9));
+    g.add(f);
+    const art=new THREE.Mesh(new THREE.PlaneGeometry(.54,.78),M(0x4a6a72,.95));
+    art.position.z=.012;g.add(art);return g;},
+  shelf(){const g=new THREE.Group();
+    const b=new THREE.Mesh(new THREE.BoxGeometry(.90,.03,.20),M(0x5a4232,.8));
+    b.castShadow=true;g.add(b);
+    for(let i=0;i<5;i++){const bk=new THREE.Mesh(new THREE.BoxGeometry(.06,.22,.15),
+      M([0x6b4a66,0x46557f,0x8a7f96,0x3f6b52,0x8a5a3f][i],.9));
+      bk.position.set(-.34+i*.11,.125,0);bk.rotation.z=(i%2?.06:-.04);g.add(bk);}
+    return g;},
+};
+for(const row of LAYOUT.rows){
+  const g=BUILD[row.kind](row);
+  g.position.set(row.x, surfY(row), row.z);
+  g.rotation.y=row.ry||0; g.scale.setScalar(row.scale||1);
+  g.visible=row.visible!==false;
+  g.userData.propId=row.id;
+  g.traverse(o=>{if(o.isMesh){o.userData.propId=row.id;PICKABLE.push(o);}});
+  scene.add(g); PROPS[row.id]={g,row};
+}
+
+/* ---- 生成物の受け口（無ければ手続き生成のまま。表が空でも壊れない） ----
+   SPEC-UI-082: スロットに生成物が入る。SPEC-UI-099: 背景は equirect 2:1。
+   ここでは「読めたら差し替える」だけを行い、寸法の正は room_layout / pose 側に残す。 */
+const ASSETS=JSON.parse(document.getElementById('asset-data').textContent);
+const loader=new GLTFLoader();
+async function loadProps(){
+  for(const id in ASSETS){
+    if(id==='room.backdrop') continue;
+    const q=PROPS[id]; if(!q) continue;
+    try{
+      const gltf=await loader.loadAsync(ASSETS[id]);
+      const o=gltf.scene;
+      const box3=new THREE.Box3().setFromObject(o);
+      const h0=box3.max.y-box3.min.y;
+      /* スロットの想定高さに合わせる（高さは構造定数なので生成物に合わせない） */
+      const want=q.row.h_m||null;
+      if(want&&h0>1e-4) o.scale.setScalar(want/h0);
+      o.position.copy(q.g.position);
+      o.rotation.y=q.row.ry||0;
+      o.traverse(n=>{if(n.isMesh){n.castShadow=true;n.receiveShadow=true;
+        n.userData.propId=id;PICKABLE.push(n);}});
+      q.g.visible=false;          /* 手続きの仮モデルを隠す（消さない） */
+      scene.add(o); q.loaded=o;
+    }catch(e){console.warn('asset load failed:',id,e);}
+  }
+}
+/* ---- 面のテクスチャ（壁・床・天井・机）。無ければ単色のまま ----
+   SPEC-UI-082: 生成物はスロットに入る。ここは「読めたら貼る」だけを行う。 */
+const SURF_TEX=JSON.parse(document.getElementById('surface-data').textContent);
+const texLoader=new THREE.TextureLoader();
+const SURF_MAT={floor:floorMat,'wall.back':backMat,'wall.left':leftMat,
+                ceiling:ceilMat,desk:deskMat};
+async function loadSurfaces(){
+  for(const id in SURF_TEX){
+    const mat=SURF_MAT[id]; if(!mat) continue;
+    const s=SURF_TEX[id];
+    for(const kind in s.maps){
+      try{
+        const t=await texLoader.loadAsync(s.maps[kind]);
+        t.wrapS=t.wrapT=THREE.RepeatWrapping;
+        t.repeat.set(s.repeat[0],s.repeat[1]);
+        t.anisotropy=4;
+        if(kind==='albedo'){ t.colorSpace=THREE.SRGBColorSpace; mat.map=t; mat.color.set(0xffffff); mat.needsUpdate=true; }
+        else if(kind==='normal'){ mat.normalMap=t; mat.needsUpdate=true; }
+        else if(kind==='roughness'){ mat.roughnessMap=t; mat.needsUpdate=true; }
+        else if(kind==='ao'){ mat.aoMap=t; mat.aoMapIntensity=.9; mat.needsUpdate=true; }
+        document.body.dataset.surf=(document.body.dataset.surf||'')+id+':'+kind+',';
+      }catch(e){console.warn('surface map failed',id,kind,e);}
+    }
+  }
+}
+async function loadBackdrop(){
+  const url=ASSETS['room.backdrop']; if(!url) return;
+  try{
+    const tex=await new THREE.TextureLoader().loadAsync(url);
+    tex.colorSpace=THREE.SRGBColorSpace;
+    tex.mapping=THREE.EquirectangularReflectionMapping;
+    scene.background=tex;
+    shellGroup.visible=false;     /* 焼いた壁・床に置き換える */
+    document.body.dataset.backdrop='baked';
+  }catch(e){console.warn('backdrop load failed',e);}
+}
+let VRM=null;
+const SEATED=JSON.parse(document.getElementById('seated-data').textContent);
+const FIT=JSON.parse(document.getElementById('fit-data').textContent);
+const D2R=Math.PI/180;
+async function loadAvatar(){
+  if(!VRM_URL) return;
+  try{
+    const {VRMLoaderPlugin,VRMUtils}=await import('three-vrm');
+    const l=new GLTFLoader(); l.register(p=>new VRMLoaderPlugin(p));
+    const gltf=await l.loadAsync(VRM_URL);
+    const vrm=gltf.userData.vrm; if(!vrm) throw new Error('no vrm');
+    VRMUtils.rotateVRM0(vrm);
+    const h=vrm.meta?.heightM || 0;
+    const sc=h>0.4 ? SEATED.referenceHeight/h : 1;
+    vrm.scene.scale.setScalar(sc);
+    if(h>0.4 && Math.abs(h-1.55)>0.16) document.body.dataset.vrmHeight='warn';
+
+    /* 骨長を実測し、足と手が同時に収まる合わせ方を出す（座面か倍率かは fit_body が決める） */
+    const hb0=vrm.humanoid;
+    const node0=n=>hb0?.getNormalizedBoneNode(n)||hb0?.getBoneNode(n)||null;
+    const fit=BodyFit.solve(FIT, BodyFit.measure(node0));
+    vrm.scene.scale.setScalar(sc*fit.scale);
+    document.body.dataset.fit=fit.verdict;
+    document.body.dataset.fitSeat=String(fit.seatY.toFixed(3));
+    setSeat(fit.seatY);  /* 椅子も体と同じ座面へ（体だけ動かすと宙に浮く） */
+    window.__bodyFit=fit;
+
+    /* 座位: まず初期のローカル回転を控え、向きの差分で当てる（角度の加算はしない） */
+    const hb=vrm.humanoid;
+    const node=n=>hb?.getNormalizedBoneNode(n)||hb?.getBoneNode(n)||null;
+    const rest={};
+    for(const n of SEATED.order){
+      const b=node(n); if(!b) continue;
+      rest[n]=[b.quaternion.x,b.quaternion.y,b.quaternion.z,b.quaternion.w];
+    }
+    const spec={order:SEATED.order.filter(n=>rest[n]), parent:SEATED.parent, dirs:SEATED.dirs};
+    const solved=SeatedSolver.solve(spec,rest);
+    for(const n in solved){
+      const b=node(n); if(!b) continue;
+      const q=solved[n];
+      b.quaternion.set(q[0],q[1],q[2],q[3]);
+    }
+    const hips=node('hips');
+    if(hips) hips.position.y += SEATED.hipsDropM/sc;
+
+    vrm.scene.position.set(0, fit.seatY-FIT.seatY, fit.bodyZ-0.02);
+    vrm.scene.rotation.y=Math.PI;
+    scene.add(vrm.scene); body.visible=false; VRM=vrm;
+    document.body.dataset.avatar='vrm';
+    window.__vrmReady=true;
+  }catch(e){console.warn('vrm load failed',e); window.__vrmError=String(e);}
+}
+loadProps(); loadSurfaces(); loadBackdrop(); loadAvatar();
+
+/* ---- キャラクター: 座位の作業姿勢（正は pose.py。姿勢は1つ、動きは層で重ねる） ---- */
+const POSE=JSON.parse(document.getElementById('pose-data').textContent);
+const PJ=POSE.pose.joints, MOTIONS=POSE.motions;
+const body=new THREE.Group();body.position.set(0,0,0);scene.add(body);  /* 関節座標は既に絶対値（pose.py が bodyZ 込み） */
+const skin=M(0xE9C6B2,.75),hairM=M(0x6b4a66,.8),cloth=M(0x46557f,.9),pants=M(0x3a3550,.85);
+const segs=[],balls=[];
+const V=n=>new THREE.Vector3().fromArray(PJ[n]);
+function seg(a,b,r,mat){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,1,12),mat);
+  m.castShadow=true;body.add(m);segs.push({m,a,b});return m;}
+function ball(p,r,mat){const m=new THREE.Mesh(new THREE.SphereGeometry(r,18,14),mat);
+  m.castShadow=true;body.add(m);balls.push({m,p});return m;}
+
+/* 胴・頭 */
+seg('pelvis','chest',.165,cloth);
+const headBall=ball('head',POSE.pose.headR,skin);
+const hair=new THREE.Mesh(new THREE.SphereGeometry(POSE.pose.headR*1.07,20,16,0,Math.PI*2,0,Math.PI*.66),hairM);
+hair.castShadow=true;body.add(hair);
+const bangs=new THREE.Mesh(new THREE.BoxGeometry(.20,.065,.045),hairM);body.add(bangs);
+const eyes=[];
+for(const s of [-1,1]){const e=new THREE.Mesh(new THREE.SphereGeometry(.019,10,8),M(0x24202c,.4));
+  body.add(e);eyes.push({m:e,s});}
+/* 腕（肩→肘→手） */
+for(const s of ['L','R']){
+  seg('shoulder'+s,'elbow'+s,.055,cloth);
+  seg('elbow'+s,'hand'+s,.047,cloth);
+  ball('shoulder'+s,.072,cloth);
+  ball('elbow'+s,.048,cloth);
+  ball('hand'+s,POSE.pose.handR,skin);
+}
+/* 脚（腰→膝→足） */
+for(const s of ['L','R']){
+  seg('hip'+s,'knee'+s,.085,pants);
+  seg('knee'+s,'foot'+s,.068,pants);
+  ball('knee'+s,.075,pants);
+}
+
+const OFF={};
+function layers(state,s){
+  for(const k in OFF) delete OFF[k];
+  const add=(n,ax,v)=>{(OFF[n]=OFF[n]||{x:0,y:0,z:0})[ax]+=v;};
+  for(const m of (MOTIONS[state]||[]))
+    add(m.joint,m.axis,Math.sin(s*Math.PI*2*m.freq+m.phase)*m.amp);
+  return OFF;
+}
+const _a=new THREE.Vector3(),_b=new THREE.Vector3(),_d=new THREE.Vector3(),_q=new THREE.Quaternion();
+function place(name,off){
+  const v=V(name), o=off[name];
+  if(o){v.x+=o.x;v.y+=o.y;v.z+=o.z;}
+  return v;
+}
+function poseAt(off){
+  for(const g of segs){
+    _a.copy(place(g.a,off)); _b.copy(place(g.b,off));
+    _d.subVectors(_b,_a); const len=_d.length()||1e-4;
+    g.m.position.copy(_a).addScaledVector(_d,.5);
+    g.m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),_d.clone().normalize());
+    g.m.scale.set(1,len,1);
+  }
+  for(const b of balls){b.m.position.copy(place(b.p,off));}
+  const hp=place('head',off);
+  hair.position.copy(hp).add(new THREE.Vector3(0,.012,-.012));
+  bangs.position.copy(hp).add(new THREE.Vector3(0,.075,.088));
+  for(const e of eyes) e.m.position.copy(hp).add(new THREE.Vector3(e.s*.052,.012,.092));
+}
+poseAt({});
+let sceneState='idle',doneUntil=0;
+function animateBody(s){
+  const off=layers(sceneState,s);
+  poseAt(off);
+  sparkMat.size=.028+Math.sin(s*2.1)*.006;
+}
+/* きらめき（ランプ周辺・少量） */
+const sparkGeo=new THREE.BufferGeometry();const spp=[];
+for(let i=0;i<16;i++) spp.push(-1.25+Math.random()*.9,.86+Math.random()*.62,-.55+Math.random()*.55);
+sparkGeo.setAttribute('position',new THREE.Float32BufferAttribute(spp,3));
+const sparkMat=new THREE.PointsMaterial({color:0xFFF3D0,size:.030,transparent:true,
+  opacity:.5,blending:THREE.AdditiveBlending,depthWrite:false});
+const sparks=new THREE.Points(sparkGeo,sparkMat);scene.add(sparks);
+
+/* ライト */
+const hemi=new THREE.HemisphereLight(0x445066,0x1a1612,.4);scene.add(hemi);
+const fill=new THREE.AmbientLight(0xdfe6ff,0);scene.add(fill);
+const sun=new THREE.DirectionalLight(0xffd9a8,1.6);
+sun.position.set(-1.6,3.2,-2.0);sun.target.position.set(0,.9,.2);scene.add(sun.target);
+sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
+sun.shadow.camera.left=-3.5;sun.shadow.camera.right=3.5;
+sun.shadow.camera.top=3.5;sun.shadow.camera.bottom=-1.5;sun.shadow.camera.far=12;
+scene.add(sun);
+
+/* ---- 状態 → シーン ---- */
+const vigEl=document.getElementById('vignette');
+const el={phase:document.getElementById('phase'),clock:document.getElementById('clock'),
+  src:document.getElementById('src'),scrub:document.getElementById('scrub'),
+  scrubVal:document.getElementById('scrubVal'),s1:document.getElementById('s1'),
+  s2:document.getElementById('s2'),s3:document.getElementById('s3'),
+  toast:document.getElementById('toast')};
+let preview=PRESET!==null, minute=PRESET!==null?PRESET:nowMinutes().m, srcName='CLOCK';
+
+function apply(min){
+  const L=resolve(min);
+  skyMat.uniforms.uTop.value.setRGB(...L.skyTop);
+  skyMat.uniforms.uBot.value.setRGB(...L.skyBottom);
+  const amb=new THREE.Color().setRGB(...L.ambientColor);
+  hemi.color.copy(amb); hemi.intensity=L.ambientIntensity*3.8;
+  fill.color.copy(amb); fill.intensity=L.ambientIntensity*0.95;
+  sun.color.setRGB(...L.sunColor); sun.intensity=L.sunIntensity*2.0;
+  const ang=((min-360)/720)*Math.PI;  /* 6時=東、18時=西 */
+  sun.position.set(-1.55+Math.sin(ang)*2.6, 1.1+Math.cos(ang)*2.9, -1.55);
+  lampLight.intensity=L.lampIntensity*13;
+  ceilLight.intensity=L.ceiling*64;
+  ceilMat.emissiveIntensity=L.ceiling*.85;
+  shadeMat.emissiveIntensity=L.lampIntensity*.55;
+  bulbMat.color.setRGB(...L.sunColor).lerp(new THREE.Color(0xFFE6B8),.6)
+    .multiplyScalar(.42+.58*L.lampIntensity);
+  starMat.opacity=Math.max(0,L.stars);
+  moonMat.opacity=L.stars;
+  moon.position.set(-1.9+Math.sin(ang+2.2)*.55, 1.9+Math.cos(ang+2.2)*.55, -2.35);
+  sparkMat.opacity=.12+.5*(1-L.ambientIntensity);
+  renderer.toneMappingExposure=L.exposure*1.32;
+  /* 材質を時間帯の wash / warm で持ち上げる（色の正はPythonのKEYFRAMES） */
+  const WARM=new THREE.Color(.84,.82,.79);
+  for(const m of TINTABLE){
+    if(m.map) continue;              /* テクスチャのある面は色を掛けない（wash は map に任せる） */
+    const b=m.userData.base||m.color;
+    m.color.copy(b).multiplyScalar(L.wash).lerp(WARM,L.warm);
+  }
+  if(vigEl) vigEl.style.background=
+    'radial-gradient(ellipse at 52% 48%,transparent 42%,rgba(6,8,14,'+L.vig.toFixed(2)+') 100%)';
+  scene.fog.color.setRGB(...L.skyBottom).multiplyScalar(.55);
+  renderer.setClearColor(scene.fog.color);
+  const h=Math.floor(min/60), m2=Math.floor(min%60);
+  el.clock.textContent=String(h).padStart(2,'0')+':'+String(m2).padStart(2,'0');
+  el.phase.textContent=LABELS[L.phase]||L.phase;
+  el.src.textContent=preview?'PREVIEW':srcName;
+  el.scrubVal.textContent=el.clock.textContent+'　'+(LABELS[L.phase]||'');
+  el.s1.textContent=L.sunIntensity.toFixed(2);
+  el.s2.textContent=L.lampIntensity.toFixed(2);
+  el.s3.textContent=L.stars.toFixed(2);
+  document.documentElement.style.setProperty('--cyan', L.stars>.5?'#27D3D8':'#E8A0C0');
+}
+apply(minute);
+renderer.render(scene,camera);
+el.scrub.value=minute;
+
+/* ---- 操作 ---- */
+el.scrub.addEventListener('input',e=>{preview=true;minute=+e.target.value;apply(minute);});
+document.getElementById('photo').addEventListener('click',()=>{document.body.classList.toggle('photo');});
+addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classList.remove('photo');});
+let focusLeft=0,focusOn=false;
+const focusBtn=document.getElementById('focus');
+function tickFocus(){
+  if(!focusOn) return;
+  focusLeft--;
+  focusBtn.textContent=String(Math.floor(focusLeft/60)).padStart(2,'0')+':'+String(focusLeft%60).padStart(2,'0');
+  if(focusLeft<=0){focusOn=false;focusBtn.textContent='25:00';focusBtn.classList.remove('on');
+    sceneState='done';doneUntil=performance.now()+5000;
+    toast('25分、おつかれさま。少し休もっか');}
+}
+focusBtn.addEventListener('click',()=>{
+  if(focusOn){focusOn=false;focusBtn.classList.remove('on');focusBtn.textContent='25:00';sceneState='idle';return;}
+  focusOn=true;focusLeft=25*60;focusBtn.classList.add('on');sceneState='work';toast('25分、はじめよ');
+});
+let toastT=null;
+function toast(msg){el.toast.textContent=msg;el.toast.classList.add('show');
+  clearTimeout(toastT);toastT=setTimeout(()=>el.toast.classList.remove('show'),2600);}
+setInterval(()=>{if(!preview){const n=nowMinutes();minute=n.m;srcName=n.src;apply(minute);
+  el.scrub.value=minute;}},20000);
+setInterval(tickFocus,1000);
+
+
+/* ---- 配置エディット（後から家具を動かす） ---- */
+const grid=new THREE.GridHelper(12,24,0x27D3D8,0x223040);
+grid.position.y=.02;grid.visible=false;scene.add(grid);
+const selBox=new THREE.BoxHelper(new THREE.Object3D(),0x27D3D8);
+selBox.visible=false;scene.add(selBox);
+const ray=new THREE.Raycaster(), ndc=new THREE.Vector2();
+const dragPlane=new THREE.Plane(), hit=new THREE.Vector3();
+let edit=false, sel=null, dragging=false, dragOff=new THREE.Vector3();
+const cfg={scaleRange:LAYOUT.scaleRange, edges:[]};
+const out=document.getElementById('layoutOut');
+function rows(){return LAYOUT.rows;}
+function round(v){return Math.round(v*1000)/1000;}
+function clampTo(row){
+  const spec=SURF[row.surface];
+  row.x=Math.min(Math.max(row.x,spec.x[0]),spec.x[1]);
+  row.z=Math.min(Math.max(row.z,spec.z[0]),spec.z[1]);
+  if(spec.yRange) row.y=Math.min(Math.max(row.y,spec.yRange[0]),spec.yRange[1]);
+  const sr=cfg.scaleRange; row.scale=Math.min(Math.max(row.scale,sr[0]),sr[1]);
+}
+function applyRow(id){
+  const q=PROPS[id]; if(!q) return;
+  const tgt=q.loaded||q.g;
+  tgt.position.set(q.row.x,surfY(q.row),q.row.z);
+  if(q.loaded){tgt.rotation.y=q.row.ry||0;return;}
+  q.g.position.set(q.row.x,surfY(q.row),q.row.z);
+  q.g.rotation.y=q.row.ry||0; q.g.scale.setScalar(q.row.scale||1);
+  q.g.visible=q.row.visible!==false;
+}
+function select(id){
+  sel=id?PROPS[id]:null;
+  if(sel){selBox.setFromObject(sel.g);selBox.visible=true;} else selBox.visible=false;
+}
+function setEdit(on){
+  edit=on; grid.visible=on; document.body.classList.toggle('editing',on);
+  document.getElementById('layoutBtn').classList.toggle('on',on);
+  if(!on){select(null);document.body.classList.remove('exporting');}
+}
+function pick(ev){
+  const r=renderer.domElement.getBoundingClientRect();
+  ndc.set((ev.clientX-r.left)/r.width*2-1,-((ev.clientY-r.top)/r.height*2-1));
+  ray.setFromCamera(ndc,camera);
+  const hits=ray.intersectObjects(PICKABLE.filter(o=>o.parent&&o.parent.visible),true);
+  return hits.length?hits[0].object.userData.propId:null;
+}
+renderer.domElement.addEventListener('pointerdown',ev=>{
+  if(!edit) return;
+  const id=pick(ev); select(id); if(!id) return;
+  const q=PROPS[id];
+  dragPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0,1,0),
+    new THREE.Vector3(0,surfY(q.row),0));
+  if(q.row.surface==='wall') dragPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0,0,1),
+    new THREE.Vector3(0,0,-2.39));
+  const r=renderer.domElement.getBoundingClientRect();
+  ndc.set((ev.clientX-r.left)/r.width*2-1,-((ev.clientY-r.top)/r.height*2-1));
+  ray.setFromCamera(ndc,camera);
+  if(ray.ray.intersectPlane(dragPlane,hit)) dragOff.copy(q.g.position).sub(hit);
+  dragging=true; renderer.domElement.style.cursor='grabbing';
+});
+renderer.domElement.addEventListener('pointermove',ev=>{
+  if(!edit||!sel||!dragging) return;
+  const r=renderer.domElement.getBoundingClientRect();
+  ndc.set((ev.clientX-r.left)/r.width*2-1,-((ev.clientY-r.top)/r.height*2-1));
+  ray.setFromCamera(ndc,camera);
+  if(ray.ray.intersectPlane(dragPlane,hit)){
+    const p=hit.clone().add(dragOff);
+    sel.row.x=round(p.x); sel.row.z=round(p.z);
+    if(sel.row.surface==='wall') sel.row.y=round(p.y);
+    clampTo(sel.row); applyRow(sel.row.id);
+    selBox.setFromObject(sel.g);
+  }
+});
+renderer.domElement.addEventListener('pointerup',()=>{dragging=false;
+  renderer.domElement.style.cursor=edit?'default':'';});
+renderer.domElement.addEventListener('pointerleave',()=>{dragging=false;});
+document.getElementById('layoutBtn').addEventListener('click',()=>setEdit(!edit));
+addEventListener('keydown',ev=>{
+  if(!edit||!sel) return;
+  const row=sel.row, k=ev.key.toLowerCase();
+  if(k==='q'){row.ry=round((row.ry||0)-Math.PI/12);}
+  else if(k==='e'){row.ry=round((row.ry||0)+Math.PI/12);}
+  else if(k==='+'||k==='='){row.scale=round((row.scale||1)+.05);}
+  else if(k==='-'){row.scale=round((row.scale||1)-.05);}
+  else if(k==='h'){row.visible=row.visible===false?true:false;}
+  else if(k==='s'){
+    document.body.classList.toggle('exporting');
+    out.textContent=JSON.stringify({rows:LAYOUT.rows},null,1);
+    return;
+  } else return;
+  clampTo(row); applyRow(row.id); selBox.setFromObject(sel.g); ev.preventDefault();
+});
+
+/* ---- ループ ---- */
+const t0=performance.now();
+function frame(t){
+  const s=(t-t0)/1000;
+  camera.position.set(CAM0.x+Math.sin(s*.25)*.030, CAM0.y+Math.sin(s*.41)*.010, CAM0.z);
+  camera.lookAt(target);
+  if(doneUntil && performance.now()>doneUntil){doneUntil=0;sceneState='idle';}
+  if(VRM) VRM.update(1/60);
+  animateBody(s);
+  sparkMat.size=.028+Math.sin(s*2.1)*.006;
+  sparks.rotation.y=Math.sin(s*.2)*.05;
+  const d=new Date(), ck=PROPS.clock;
+  if(ck&&ck.g.userData.hands){
+    ck.g.userData.hands[0].rotation.z=-((d.getHours()%12)+d.getMinutes()/60)/12*Math.PI*2;
+    ck.g.userData.hands[1].rotation.z=-(d.getMinutes()/60)*Math.PI*2;
+  }
+  const lp=PROPS.lamp;
+  if(lp) lampLight.position.set(lp.g.position.x+.05,1.02*(lp.row.scale||1),lp.g.position.z+.06);
+  renderer.render(scene,camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>

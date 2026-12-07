@@ -1,0 +1,51 @@
+# 書斎（Strata）— SPEC-UI-066 の「後付け施設」の見本
+# 初版は installed: false。SSDを1TB化したら true にする（コード変更なし）。
+id: library
+name: 書斎
+installed: false
+purpose: 長く考える
+backend: strata
+requires:
+  disk_gb: 72          # 本体66 + MTP 6
+  ram_gb: 80           # エキスパート常駐ぶん
+  vram_peak_gb: 24
+readiness:
+  type: http
+  url: "http://127.0.0.1:8081/v1/models"
+  # /v1/models の200は「準備中」の証拠にすぎない。合格判定は初回トークン（TEST-STRATA-001）
+  then:
+    type: first_token
+estimated_load_sec: 15
+unlock_hint: "SSDを1TBに増設すると使えるようになるよ"
+zone: library
+
+estimate:
+  what: 長く考える
+  duration_sec_min: null
+  duration_sec_max: null
+  deliverable: 回答（部分回答も残る）
+  interruptible: true
+  partial_saved: true
+
+wait:
+  tolerance_sec: 40
+  walk_max_sec: 12
+  sit_at_sec: 30
+  speak_once_sec: 45
+  retreat_sec: 90
+
+narrate:
+  stages:
+    - {stage: prepare, progress: null}
+    - {stage: thinking, progress: [0.0, 1.0]}
+  done_event: first_token
+  stall_sec: 30
+  max_per_image: 6
+
+# 未設置時の振る舞い（SPEC-UI-066）
+when_locked:
+  show_door: true          # 扉は存在するが開かない。ゾーンは描画しない
+  draw_zone: false
+  reply: "ごめん、書斎はまだ準備してないんだ。SSDを1TBにすると行けるようになるよ"
+  offer_alternative: room  # 自室でできる代替案を1つ
+  error_dialog: false      # エラーダイアログは出さない

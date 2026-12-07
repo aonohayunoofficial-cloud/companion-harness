@@ -1,0 +1,42 @@
+# 作業実況の暫定台本（SPEC-UI-071）
+# 正は SPEC-CHAR-004A。ここは S3c をテキストで動かすための最小セットで、
+# 台本側の確定後に id を保ったまま差し替える。
+lines:
+  prepare:
+    - {id: prep-01, text: "ちょっと準備するね"}
+    - {id: prep-02, text: "プロンプト、これで合ってる？"}
+    - {id: prep-03, text: "道具出すね"}
+    - {id: prep-04, text: "先に段取りだけ確認するね"}
+    - {id: prep-05, text: "えっと、この設定でいくよ"}
+    - {id: prep-06, text: "机の上、空けておくね"}
+  draft:
+    - {id: draft-01, text: "まず構図から"}
+    - {id: draft-02, text: "この角度でいこう"}
+    - {id: draft-03, text: "線、引いてくね"}
+    - {id: draft-04, text: "輪郭から決めるね"}
+    - {id: draft-05, text: "ここ、少し広げとく"}
+    - {id: draft-06, text: "下書きはこのくらいで"}
+  color:
+    - {id: color-01, text: "色を載せてる"}
+    - {id: color-02, text: "ここ、こうして…"}
+    - {id: color-03, text: "髪の色むずかしいな"}
+    - {id: color-04, text: "もう少し明るくするね"}
+    - {id: color-05, text: "影はこの向きで"}
+    - {id: color-06, text: "塗り分け、いい感じ"}
+  finish:
+    - {id: finish-01, text: "仕上げに入るね"}
+    - {id: finish-02, text: "あと少し"}
+    - {id: finish-03, text: "書き出してるよ"}
+    - {id: finish-04, text: "最後に確認するね"}
+    - {id: finish-05, text: "ここだけ直しとく"}
+    - {id: finish-06, text: "もうすぐ出せるよ"}
+  done:
+    - {id: done-01, text: "1枚できた"}
+    - {id: done-02, text: "はい、できた"}
+    - {id: done-03, text: "この1枚、どう？"}
+  stall:
+    - {id: stall-01, text: "まだ描いてるよ"}
+    - {id: stall-02, text: "止まってないよ、もう少し"}
+  failed:
+    - {id: fail-01, text: "あ、ここで詰まった"}
+    - {id: fail-02, text: "ごめん、やり直すね"}
