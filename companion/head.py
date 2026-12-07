@@ -109,6 +109,11 @@ class Head:
         rec.update(payload)
         return self.log.append(rec)
 
+    def say(self, text: str, kind: str) -> dict:
+        """say event. The text is logged too (task12: report must match the log)."""
+        self.log_event("say", text=text, say_kind=kind)
+        return self.event("say", text=text, kind=kind)
+
     def _load_or_migrate(self) -> dict:
         cur = self.current.read()  # broken JSON raises: the head refuses to start
         if cur.get("schema") == SCHEMA:
@@ -176,7 +181,7 @@ class Head:
                 msg = self.llm.chat(base + rounds, specs)
             except Exception as e:  # network or model error must not kill the head
                 self.log_event("llm_error", model=self.model_name, error=repr(e))
-                events.append(self.event("say", text="(LLM error) " + type(e).__name__, kind="error"))
+                events.append(self.say(text="(LLM error) " + type(e).__name__, kind="error"))
                 break
             self.log_event("llm", model=self.model_name, latency_s=round(time.monotonic() - t0, 2),
                            thinking_chars=len(msg.get("thinking") or ""),
@@ -186,7 +191,7 @@ class Head:
             calls = clean.get("tool_calls") or []
             if not calls:
                 if clean["content"]:
-                    events.append(self.event("say", text=clean["content"], kind="reply"))
+                    events.append(self.say(text=clean["content"], kind="reply"))
                 break
             stop = False
             for c in calls:
@@ -201,7 +206,7 @@ class Head:
                 break
         else:
             self.log_event("round_limit", limit=limit)
-            events.append(self.event("say", text="(round limit reached)", kind="error"))
+            events.append(self.say(text="(round limit reached)", kind="error"))
         self.history.append({"role": "user", "content": user_text})
         self.history.extend(rounds)
         self._trim_history()
@@ -220,7 +225,7 @@ class Head:
         if name in ("cannot_do", "confirm_with_user"):
             self.log_event("tool", result="ok", error=None, **info)
             key, kind = ("reason", "cannot_do") if name == "cannot_do" else ("question", "confirm")
-            return {"result": "ok"}, [self.event("say", text=str(args.get(key, "")), kind=kind)], True
+            return {"result": "ok"}, [self.say(text=str(args.get(key, "")), kind=kind)], True
         if d.verdict == "approve":
             aid = self.approvals.add(d, args, steps=self.tools[name].get("steps") or [])
             self.log_event("tool", result="pending", error=None, approval_id=aid, **info)
@@ -284,11 +289,11 @@ class Head:
                     "attempt": self._attempt(rec["tool"], d.args_hash)}
             if d.verdict == "deny":
                 self.log_event("tool", result="denied", error=d.reason, **info)
-                out.append(self.event("say", text=rec["tool"] + ": denied (" + d.reason + ")",
+                out.append(self.say(text=rec["tool"] + ": denied (" + d.reason + ")",
                                       kind="error"))
             else:
                 res = self._execute(rec["tool"], rec["args"], d.args_hash, info)
-                out.append(self.event("say", text=rec["tool"] + ": " + str(res.get("result")),
+                out.append(self.say(text=rec["tool"] + ": " + str(res.get("result")),
                                       kind="tool_result"))
         self._save_state()
         return out

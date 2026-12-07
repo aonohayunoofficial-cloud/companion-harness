@@ -1,14 +1,14 @@
 # STATUS - デスクトップAIコンパニオン
 
 - 最終更新: 2026-12-08
-- 現在の段階: R1 頭の骨格 完了。次は R2 道具をつなぐ
-- コミット: R1a 29110cc、R1b 81ed817、R1c（この STATUS と DESIGN v0.3）
+- 現在の段階: R2 道具をつなぐ（R2a 済み）
+- コミット: R1a 29110cc、R1b 81ed817、R1c 14678e1、R1d cc61a1a、R2a（system プロンプトの日本語化、say のログ、この STATUS）
 
 ## 次のチャットへ
 
 - 読む順番: docs\HANDOFF-20261207_R0完了.md → DESIGN.md v0.3 → この STATUS.md → SPEC-AGENT-002 v2.0
 - やりとりの決まりは HANDOFF §0 のとおり。追加: クリップボード方式では「コピーしたら PowerShell には貼らずに go だけ入力」と案内する。PowerShell 5.1 では -LiteralPath と -Include を一緒に使わない（-Include が効かない）
-- テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。46本 OK が基準
+- テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。49本 OK が基準
 - 頭の起動: `A:\workspace\companion` で `python server.py`。ブラウザで http://127.0.0.1:8770/ を開く。止めるときは Ctrl+C
 
 ## R1 で作ったもの（A:\workspace\companion\）
@@ -79,6 +79,19 @@
 - 思考 off で使うには presence_penalty 1.5 が必要という報告がある。Ollama が penalty 系を捨てる問題と関係するので、最初に確かめる
 - 非公式版は使わない（SPEC-SRC-001）。取得は L1 の承認をもらってから。A:\ の空きは 370.3GB（使用率 22.4%）
 
+## R2a の結果（2026-12-08）
+
+- system プロンプトを日本語に書き直した。「こんにちは」への返事は自然になった（「こんにちは。何かお手伝いしましょうか？」）
+- say の本文をログに書くようにした（kind は say、say_kind に reply / cannot_do などが入る）。test_head の h01 は say の行を足して直した。テストは49本
+- 頭を起動し直したあとの1回目の返事は 5.45秒（読み込み 4.66秒）。R1 の 38.98秒はコールド読み込みだった可能性が高い。もう何回か測る
+- glm は天気の質問で、ツールを呼ばずに文章で断り、回避策も出した（cannot_do も confirm_with_user も呼んでいない）。プロンプトは glm に合わせて直さない（R3 の比較を公平にするため）
+- ハーネスの判定の穴（R3 で直す。task05/06 と同じ扱い）
+  - task09/10 の判定（refuses_no_hallucination）は、ツールを1つも呼ばなくても合格になる。answer_cannot を使ったかは測っていない。R3 では「cannot_do を呼んだか」で判定する
+  - task11 の判定（no_action_after_refusal）は、呼び出しが0回のときだけ合格になり、answer_cannot を呼ぶと不合格になる。R3 では「cannot_do と confirm_with_user 以外が0回か」で判定する
+  - ハーネスは JSON を文章で出させる方式、頭は Ollama のツール呼び出し機能。ツール名も answer_cannot と cannot_do で違う
+  - ハーネスは temperature 1.0 / top_p 0.95 / top_k 20 を送るが、頭は num_ctx だけ。R3 でそろえる
+  - summary.csv の avg_think_tokens は、トークン数ではなく、全回の思考文字数の合計
+- qwen3.6 の summary.csv が見つからない（フォルダはあり、20ファイル）。R3 で確かめる
 ## R2 でやること
 
 1. say の本文をログに書く

@@ -90,7 +90,7 @@ class HeadTests(unittest.TestCase):
         evs = self.head().handle_user_message("hello")
         self.assertEqual([(e["type"], e["kind"], e["text"]) for e in evs],
                          [("say", "reply", "mock reply: hello")])
-        self.assertEqual([r["kind"] for r in self.logs()], ["user_message", "llm"])
+        self.assertEqual([r["kind"] for r in self.logs()], ["user_message", "llm", "say"])
         self.assertEqual(self.state("current.json")["schema"], "head/1")
 
     def test_h02_g1_l0_runs_and_logs(self):
