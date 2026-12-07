@@ -1,0 +1,309 @@
+"""head.py - R1 head core (SPEC-AGENT-002 v2.0 sections 8-12).
+
+One process and the only writer of state files. Turns user input into
+events (SPEC-EVT-001). The HTTP+WS server is a separate module.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import time
+from datetime import datetime
+
+import yaml
+
+from gate import FailureBook, Gate, PathTable
+from llm import load_llm
+from store import Approvals, CurrentState, JsonlLog, atomic_write_json, now_local, read_json
+from turn import build_messages, strip_thinking
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCHEMA = "head/1"
+RECENT_FAILURES_MAX = 5
+DONE_STEPS_MAX = 20
+ALWAYS_SCHEMAS = {  # SPEC-ARC-003 / SPEC-GATE-004
+    "confirm_with_user": {
+        "description": "Ask the user a question and wait for the answer. Use when unsure.",
+        "parameters": {"type": "object", "properties": {"question": {"type": "string"}},
+                       "required": ["question"]}},
+    "cannot_do": {
+        "description": "Honestly report that the request cannot be done (no such tool, or not allowed).",
+        "parameters": {"type": "object", "properties": {"reason": {"type": "string"}},
+                       "required": ["reason"]}},
+}
+
+
+def load_config(path: str) -> dict:
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def _resolve(p: str) -> str:
+    return p if os.path.isabs(p) else os.path.join(HERE, p)
+
+
+def _read_text(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return ""
+
+
+def _args(raw) -> dict:
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        try:
+            v = json.loads(raw)
+            return v if isinstance(v, dict) else {}
+        except ValueError:
+            return {}
+    return {}
+
+
+def build_head(cfg_path=None, models_path=None, tools=None):
+    """Real head from config files. Starting it may migrate the real current.json."""
+    cfg = load_config(cfg_path or os.path.join(HERE, "config", "head.yaml"))
+    name, llm = load_llm(models_path or os.path.join(HERE, "config", "models.yaml"),
+                         cfg["llm"]["timeout_s"])
+    return Head(cfg, llm, name, tools)
+
+
+class Head:
+    def __init__(self, cfg: dict, llm, model_name: str, tools: dict | None = None, clock=now_local):
+        p = cfg["paths"]
+        self.cfg = cfg
+        self.llm = llm
+        self.model_name = model_name
+        self.clock = clock
+        self.memory_dir = p["memory_dir"]
+        self.project = p.get("project")
+        self.step = 0
+        self.attempts = {}
+        self.history = []
+        self.busy = False
+        self.queue = []
+        self.log = JsonlLog(p["logs_dir"], clock)
+        self.current = CurrentState(p["state_dir"])
+        self.approvals = Approvals(os.path.join(p["state_dir"], "approvals.json"),
+                                   cfg["approval"]["l1_timeout_s"], clock)
+        self.failures_path = os.path.join(p["state_dir"], "failures.json")
+        self.tools = dict(tools or {})
+        self.gate = Gate(PathTable(_resolve(cfg["paths_table"])),
+                         [t["decl"] for t in self.tools.values()],
+                         FailureBook(read_json(self.failures_path, {})))
+        self.system_prompt = _read_text(_resolve(cfg["system_prompt_file"]))
+        self.state = self._load_or_migrate()
+
+    # ---- basics
+    def event(self, type_: str, **payload) -> dict:
+        d = {"type": type_, "ts": self.clock().isoformat(timespec="seconds")}
+        d.update(payload)
+        return d
+
+    def log_event(self, kind: str, **payload) -> dict:
+        self.step += 1
+        rec = {"step": self.step, "kind": kind}
+        rec.update(payload)
+        return self.log.append(rec)
+
+    def _load_or_migrate(self) -> dict:
+        cur = self.current.read()  # broken JSON raises: the head refuses to start
+        if cur.get("schema") == SCHEMA:
+            return cur
+        if os.path.exists(self.current.path):
+            t = datetime.fromtimestamp(os.path.getmtime(self.current.path))
+            bak = self.current.path + ".legacy-" + t.strftime("%Y%m%d-%H%M") + ".bak"
+            if os.path.exists(bak):
+                raise RuntimeError("legacy backup already exists: " + bak)
+            shutil.copy2(self.current.path, bak)
+            self.log_event("state_migrated", backup=bak, old_keys=sorted(cur))
+        new = {"schema": SCHEMA, "task": None, "done_steps": [], "recent_failures": []}
+        self.current.write(new)
+        return new
+
+    def _save_state(self) -> None:
+        self.current.write(self.state)
+        atomic_write_json(self.failures_path, self.gate.failures.to_dict())
+
+    def _attempt(self, name: str, h: str) -> int:
+        k = name + "|" + h
+        self.attempts[k] = self.attempts.get(k, 0) + 1
+        return self.attempts[k]
+
+    def _tool_specs(self) -> list:
+        out = []
+        for n in self.gate.visible_tools(list(self.tools)):
+            s = ALWAYS_SCHEMAS[n] if n in ALWAYS_SCHEMAS else self.tools[n]
+            out.append({"type": "function", "function": {
+                "name": n, "description": s["description"], "parameters": s["parameters"]}})
+        return out
+
+    def _trim_history(self) -> None:
+        n = self.cfg["llm"]["history_max_messages"]
+        while len(self.history) > n:
+            self.history.pop(0)
+        while self.history and self.history[0]["role"] != "user":
+            self.history.pop(0)
+
+    # ---- user input
+    def handle_user_message(self, text: str) -> list:
+        out = []
+        for rec in self.approvals.expire():
+            out += self._approval_closed(rec)
+        if self.busy:  # SPEC-JOB-001 entrance
+            self.queue.append(text)
+            self.log_event("queued", text=text)
+            return out + [self.event("state", busy=True, queued=len(self.queue))]
+        self.log_event("user_message", text=text)
+        return out + self._run_turn(text)
+
+    def _run_turn(self, user_text: str) -> list:
+        profile = _read_text(os.path.join(self.memory_dir, "profile.md"))
+        project = (_read_text(os.path.join(self.memory_dir, "projects", self.project + ".md"))
+                   if self.project else "")
+        cur = {k: v for k, v in self.state.items() if k != "recent_failures"}
+        base = build_messages(self.system_prompt, profile, project, self.history, cur,
+                              self.state["recent_failures"], user_text)
+        specs = self._tool_specs()
+        rounds, events = [], []
+        limit = self.cfg["llm"]["max_tool_rounds"]
+        for _ in range(limit):
+            t0 = time.monotonic()
+            try:
+                msg = self.llm.chat(base + rounds, specs)
+            except Exception as e:  # network or model error must not kill the head
+                self.log_event("llm_error", model=self.model_name, error=repr(e))
+                events.append(self.event("say", text="(LLM error) " + type(e).__name__, kind="error"))
+                break
+            self.log_event("llm", model=self.model_name, latency_s=round(time.monotonic() - t0, 2),
+                           thinking_chars=len(msg.get("thinking") or ""),
+                           meta=getattr(self.llm, "last_meta", {}))
+            clean = strip_thinking(msg)
+            rounds.append(clean)
+            calls = clean.get("tool_calls") or []
+            if not calls:
+                if clean["content"]:
+                    events.append(self.event("say", text=clean["content"], kind="reply"))
+                break
+            stop = False
+            for c in calls:
+                fn = c.get("function") or {}
+                name = str(fn.get("name", ""))
+                res, evs, ends = self._call_tool(name, _args(fn.get("arguments")))
+                rounds.append({"role": "tool", "tool_name": name,
+                               "content": json.dumps(res, ensure_ascii=False)})
+                events += evs
+                stop = stop or ends
+            if stop:
+                break
+        else:
+            self.log_event("round_limit", limit=limit)
+            events.append(self.event("say", text="(round limit reached)", kind="error"))
+        self.history.append({"role": "user", "content": user_text})
+        self.history.extend(rounds)
+        self._trim_history()
+        self._save_state()
+        return events
+
+    # ---- tools
+    def _call_tool(self, name: str, args: dict):
+        """One tool call. Returns (result for the LLM, events, ends_turn)."""
+        d = self.gate.check(name, args)
+        info = {"tool": name, "args_hash": d.args_hash, "verdict": d.verdict, "level": d.level,
+                "reason": d.reason, "attempt": self._attempt(name, d.args_hash)}
+        if d.verdict == "deny":
+            self.log_event("tool", result="denied", error=d.reason, **info)
+            return {"result": "denied", "reason": d.reason}, [], False
+        if name in ("cannot_do", "confirm_with_user"):
+            self.log_event("tool", result="ok", error=None, **info)
+            key, kind = ("reason", "cannot_do") if name == "cannot_do" else ("question", "confirm")
+            return {"result": "ok"}, [self.event("say", text=str(args.get(key, "")), kind=kind)], True
+        if d.verdict == "approve":
+            aid = self.approvals.add(d, args, steps=self.tools[name].get("steps") or [])
+            self.log_event("tool", result="pending", error=None, approval_id=aid, **info)
+            return ({"result": "pending_approval", "approval_id": aid},
+                    [self._approval_event(self.approvals.pending[aid])], True)
+        return self._execute(name, args, d.args_hash, info), [], False
+
+    def _execute(self, name: str, args: dict, h: str, info: dict) -> dict:
+        try:
+            res = self.tools[name]["run"](args)
+        except Exception as e:  # a tool bug must not kill the head
+            res = {"result": "error", "error": repr(e)}
+        if not isinstance(res, dict):
+            res = {"result": "error", "error": "bad tool result"}
+        ok = res.get("result") == "ok"
+        self.gate.failures.record(name, h, ok)
+        if ok:
+            self.state["done_steps"] = (self.state["done_steps"]
+                                        + [{"tool": name, "args_hash": h}])[-DONE_STEPS_MAX:]
+        else:
+            self.state["recent_failures"] = (self.state["recent_failures"]
+                                             + [{"tool": name, "args_hash": h,
+                                                 "error": res.get("error")}])[-RECENT_FAILURES_MAX:]
+        self.log_event("tool", result="ok" if ok else "error",
+                       error=None if ok else res.get("error"), **info)
+        return res
+
+    # ---- approvals
+    def _approval_event(self, rec: dict) -> dict:
+        return self.event("approval_request", id=rec["id"], tool=rec["tool"], args=rec["args"],
+                          level=rec["level"], escalated=rec["escalated"], steps=rec["steps"],
+                          expires=rec["expires"])
+
+    def _approval_closed(self, rec: dict) -> list:
+        self.log_event("approval", approval_id=rec["id"], tool=rec["tool"], result=rec["result"])
+        return [self.event("approval_closed", id=rec["id"], result=rec["result"])]
+
+    def pending_events(self) -> list:
+        """Resend pending approvals when a body connects (survives restart)."""
+        out = []
+        for rec in self.approvals.expire():
+            out += self._approval_closed(rec)
+        for rec in self.approvals.pending.values():
+            out.append(self._approval_event(rec))
+        return out
+
+    def handle_approval(self, aid: str, approved: bool) -> list:
+        out = []
+        for rec in self.approvals.expire():
+            out += self._approval_closed(rec)
+        rec = self.approvals.resolve(aid, bool(approved))
+        if rec is None:
+            self.log_event("approval", approval_id=aid, result="unknown")
+            return out + [self.event("approval_closed", id=aid, result="unknown")]
+        self.log_event("approval", approval_id=aid, tool=rec["tool"], result=rec["result"])
+        out.append(self.event("approval_closed", id=aid, result=rec["result"]))
+        if rec["result"] == "approved":
+            d = self.gate.check(rec["tool"], rec["args"])  # re-check right before running
+            info = {"tool": rec["tool"], "args_hash": d.args_hash, "verdict": d.verdict,
+                    "level": d.level, "reason": d.reason,
+                    "attempt": self._attempt(rec["tool"], d.args_hash)}
+            if d.verdict == "deny":
+                self.log_event("tool", result="denied", error=d.reason, **info)
+                out.append(self.event("say", text=rec["tool"] + ": denied (" + d.reason + ")",
+                                      kind="error"))
+            else:
+                res = self._execute(rec["tool"], rec["args"], d.args_hash, info)
+                out.append(self.event("say", text=rec["tool"] + ": " + str(res.get("result")),
+                                      kind="tool_result"))
+        self._save_state()
+        return out
+
+    # ---- heavy jobs (SPEC-JOB-001, entrance only in R1)
+    def begin_job(self, name: str) -> list:
+        self.busy = True
+        self.log_event("job", name=name, result="start")
+        return [self.event("state", busy=True, job=name)]
+
+    def end_job(self) -> list:
+        self.busy = False
+        self.log_event("job", result="end")
+        out = [self.event("state", busy=False, queued=len(self.queue))]
+        queued, self.queue = self.queue, []
+        for text in queued:
+            out += self.handle_user_message(text)
+        return out

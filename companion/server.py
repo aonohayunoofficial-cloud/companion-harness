@@ -1,0 +1,282 @@
+"""server.py - HTTP + WebSocket between head and body (SPEC-EVT-001). Stdlib only.
+
+Binds 127.0.0.1 only. WebSocket accepts only the Origin of this server's own
+page, so other web pages cannot drive the head.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import struct
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+MAX_MESSAGE = 1 << 20
+
+
+class _Closed(Exception):
+    pass
+
+
+class WSConn:
+    """One WebSocket connection (RFC 6455, text frames only)."""
+
+    def __init__(self, rfile, wfile):
+        self.rfile = rfile
+        self.wfile = wfile
+        self.wlock = threading.Lock()
+
+    def _read(self, n: int) -> bytes:
+        d = self.rfile.read(n) if n else b""
+        if len(d) < n:
+            raise _Closed()
+        return d
+
+    def recv(self):
+        """Next text message, or None when the connection ends."""
+        buf = bytearray()
+        try:
+            while True:
+                b0, b1 = self._read(2)
+                fin, op, n = b0 & 0x80, b0 & 0x0F, b1 & 0x7F
+                if n == 126:
+                    n = struct.unpack("!H", self._read(2))[0]
+                elif n == 127:
+                    n = struct.unpack("!Q", self._read(8))[0]
+                if not (b1 & 0x80) or n > MAX_MESSAGE:
+                    self.close(1002)
+                    return None
+                mask = self._read(4)
+                data = bytes(b ^ mask[i % 4] for i, b in enumerate(self._read(n)))
+                if op == 0x8:
+                    self.close(1000)
+                    return None
+                if op == 0x9:
+                    self.send_frame(0xA, data)
+                    continue
+                if op == 0xA:
+                    continue
+                if op not in (0x0, 0x1):
+                    self.close(1003)
+                    return None
+                buf += data
+                if len(buf) > MAX_MESSAGE:
+                    self.close(1009)
+                    return None
+                if fin:
+                    return buf.decode("utf-8", "replace")
+        except (_Closed, OSError, ValueError):
+            return None
+
+    def send_frame(self, op: int, payload: bytes) -> None:
+        n = len(payload)
+        if n < 126:
+            hdr = bytes([0x80 | op, n])
+        elif n < 65536:
+            hdr = bytes([0x80 | op, 126]) + struct.pack("!H", n)
+        else:
+            hdr = bytes([0x80 | op, 127]) + struct.pack("!Q", n)
+        with self.wlock:
+            self.wfile.write(hdr + payload)
+
+    def send_json(self, obj) -> bool:
+        try:
+            self.send_frame(0x1, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def close(self, code: int) -> None:
+        try:
+            self.send_frame(0x8, struct.pack("!H", code))
+        except (OSError, ValueError):
+            pass
+
+
+class Hub:
+    """Serializes all head calls (the head is not thread safe) and fans out events."""
+
+    def __init__(self, head, console_path: str):
+        self.head = head
+        self.console_path = console_path
+        self.lock = threading.Lock()
+        self.clients = set()
+        self.clients_lock = threading.Lock()
+        self._stop = threading.Event()
+        self._ticker = None
+
+    def add(self, c) -> None:
+        with self.clients_lock:
+            self.clients.add(c)
+
+    def remove(self, c) -> None:
+        with self.clients_lock:
+            self.clients.discard(c)
+
+    def broadcast(self, events: list) -> None:
+        with self.clients_lock:
+            targets = list(self.clients)
+        for c in targets:
+            for e in events:
+                if not c.send_json(e):
+                    self.remove(c)
+                    break
+
+    def initial(self, conn) -> None:
+        with self.lock:
+            evs = [self.head.event("state", model=self.head.model_name,
+                                   busy=self.head.busy, thinking=False)]
+            evs += self.head.pending_events()
+        for e in evs:
+            conn.send_json(e)
+
+    def _call(self, fn, *args) -> list:
+        with self.lock:
+            try:
+                return fn(*args)
+            except Exception as e:  # a head bug must not kill the server
+                try:
+                    self.head.log_event("head_error", error=repr(e))
+                except Exception:
+                    pass
+                return [self.head.event("say", text="(head error) " + type(e).__name__, kind="error")]
+
+    def on_text(self, text: str) -> None:
+        try:
+            msg = json.loads(text)
+        except ValueError:
+            msg = None
+        if not isinstance(msg, dict):
+            self.broadcast([self.head.event("say", text="(bad message)", kind="error")])
+            return
+        t = msg.get("type")
+        if t == "user_message":
+            s = str(msg.get("text", "")).strip()
+            if not s:
+                return
+            self.broadcast([self.head.event("user_message", text=s),
+                            self.head.event("state", thinking=True)])
+            evs = self._call(self.head.handle_user_message, s)
+            self.broadcast(evs + [self.head.event("state", thinking=False)])
+        elif t == "approval_response":
+            self.broadcast(self._call(self.head.handle_approval,
+                                      str(msg.get("id", "")), msg.get("approved") is True))
+        else:
+            self.broadcast([self.head.event("say", text="(unknown event type)", kind="error")])
+
+    def tick(self) -> None:
+        """Push L1 timeouts even when nobody types (uses the head's own close helper)."""
+        with self.lock:
+            evs = []
+            for rec in self.head.approvals.expire():
+                evs += self.head._approval_closed(rec)
+        if evs:
+            self.broadcast(evs)
+
+    def start_ticker(self, interval_s: float) -> None:
+        def loop():
+            while not self._stop.wait(interval_s):
+                try:
+                    self.tick()
+                except Exception:
+                    pass
+        self._ticker = threading.Thread(target=loop, daemon=True)
+        self._ticker.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._ticker:
+            self._ticker.join(2)
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def _send(self, code: int, ctype: str, body: bytes) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        hub = self.server.hub
+        path = self.path.split("?", 1)[0]
+        if path == "/ws":
+            return self._ws()
+        if path == "/health":
+            body = json.dumps({"ok": True, "model": hub.head.model_name, "busy": hub.head.busy})
+            return self._send(200, "application/json", body.encode("utf-8"))
+        if path in ("/", "/console.html"):
+            try:
+                with open(hub.console_path, "rb") as f:
+                    body = f.read()
+            except FileNotFoundError:
+                return self._send(404, "text/plain; charset=utf-8", b"console.html not found")
+            return self._send(200, "text/html; charset=utf-8", body)
+        return self._send(404, "text/plain; charset=utf-8", b"not found")
+
+    def _ws(self):
+        hub = self.server.hub
+        port = self.server.server_address[1]
+        allowed = ("http://127.0.0.1:%d" % port, "http://localhost:%d" % port)
+        if self.headers.get("Origin") not in allowed:
+            self.close_connection = True
+            return self._send(403, "text/plain; charset=utf-8", b"forbidden origin")
+        key = self.headers.get("Sec-WebSocket-Key")
+        if not key or "websocket" not in self.headers.get("Upgrade", "").lower():
+            self.close_connection = True
+            return self._send(400, "text/plain; charset=utf-8", b"bad websocket request")
+        accept = base64.b64encode(hashlib.sha1((key + GUID).encode("utf-8")).digest()).decode("ascii")
+        self.send_response(101, "Switching Protocols")
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", accept)
+        self.end_headers()
+        self.close_connection = True
+        conn = WSConn(self.rfile, self.wfile)
+        hub.add(conn)
+        try:
+            hub.initial(conn)
+            while True:
+                text = conn.recv()
+                if text is None:
+                    break
+                hub.on_text(text)
+        finally:
+            hub.remove(conn)
+
+
+def make_server(head, port: int, console_path=None, tick_s: float = 1.0):
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv.daemon_threads = True
+    srv.hub = Hub(head, console_path or os.path.join(HERE, "console.html"))
+    srv.hub.start_ticker(tick_s)
+    return srv
+
+
+def main():
+    from head import build_head
+    head = build_head()
+    port = int(head.cfg["port"])
+    srv = make_server(head, port)
+    print("head ready: model=%s url=http://127.0.0.1:%d/" % (head.model_name, port), flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.hub.stop()
+        srv.server_close()
+
+
+if __name__ == "__main__":
+    main()

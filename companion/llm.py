@@ -1,0 +1,63 @@
+"""llm.py - LLM backends chosen by models.yaml (SPEC-HEAD-002).
+
+Only "active" in models.yaml decides the model. mock never calls an LLM.
+"""
+from __future__ import annotations
+
+import requests
+import yaml
+
+
+class MockLLM:
+    """Scripted replies first, then a fixed echo. For tests and offline runs."""
+
+    def __init__(self, script=None):
+        self.script = list(script or [])
+        self.calls = []
+        self.last_meta = {}
+
+    def chat(self, messages: list, tools: list) -> dict:
+        self.calls.append({"messages": messages, "tools": tools})
+        if self.script:
+            return dict(self.script.pop(0))
+        last = messages[-1].get("content", "") if messages else ""
+        return {"role": "assistant", "content": "mock reply: " + last.rsplit("\n", 1)[-1]}
+
+
+class OllamaLLM:
+    """POST /api/chat, no streaming. Penalty options are not sent (HANDOFF section 5)."""
+
+    def __init__(self, base_url: str, model: str, num_ctx: int, timeout_s: int = 300):
+        self.url = base_url.rstrip("/") + "/api/chat"
+        self.model = model
+        self.num_ctx = num_ctx
+        self.timeout_s = timeout_s
+        self.last_meta = {}
+
+    def chat(self, messages: list, tools: list) -> dict:
+        body = {"model": self.model, "messages": messages, "stream": False,
+                "options": {"num_ctx": self.num_ctx}}
+        if tools:
+            body["tools"] = tools
+        r = requests.post(self.url, json=body, timeout=self.timeout_s)
+        r.raise_for_status()
+        data = r.json()
+        self.last_meta = {k: data.get(k) for k in
+                          ("total_duration", "load_duration", "prompt_eval_count", "eval_count")}
+        return data["message"]
+
+
+def load_llm(models_yaml: str, timeout_s: int = 300):
+    """Returns (active name, backend). Refuses 11434 (the normal user's Ollama)."""
+    with open(models_yaml, encoding="utf-8") as f:
+        d = yaml.safe_load(f)
+    name = str(d["active"])
+    m = d["models"][name]
+    if m["provider"] == "mock":
+        return name, MockLLM()
+    if m["provider"] == "ollama":
+        base = d["ollama"]["base_url"]
+        if ":11434" in base:
+            raise ValueError("port 11434 belongs to the normal user")
+        return name, OllamaLLM(base, m["model"], int(d["ollama"]["num_ctx"]), timeout_s)
+    raise ValueError("unknown provider: " + str(m["provider"]))

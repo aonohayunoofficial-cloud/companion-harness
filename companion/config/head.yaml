@@ -1,0 +1,17 @@
+# head.yaml - head settings (SPEC-AGENT-002 v2.0 sections 8-10)
+# Tests do not use these paths; they use temp folders.
+version: 1
+port: 8770                 # provisional (DESIGN section 3)
+paths:
+  state_dir: 'A:\state'
+  logs_dir: 'A:\logs'
+  memory_dir: 'A:\memory'
+  project: null            # name of memory\projects\<name>.md (none yet)
+paths_table: 'config\paths.yaml'
+system_prompt_file: 'prompts\system.md'
+approval:
+  l1_timeout_s: 120        # provisional (SPEC-AGENT-002 section 15)
+llm:
+  max_tool_rounds: 5       # same as harness MAX_TOOL_ROUNDS
+  history_max_messages: 40
+  timeout_s: 300
