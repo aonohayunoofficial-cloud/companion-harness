@@ -36,6 +36,7 @@
 - §14 に R2a のテストを足した
 - §15 を「決定済み」と「未決」に分けた
 - 同じ日の追記: STATUS「実装で決めたこと」のうち書き漏らしていた項目（レベルが違うときの扱い、L2 に上げる条件、引数ハッシュ、表にない場所の扱い、無条件拒否の入口、イベントの項目）を §10・§11・§15 に足した
+- 同じ日の追記（R2c-1）: 外部の文章を LLM に読ませない決まり（SPEC-GATE-006。画像生成ツールの通信、候補の渡し方、見本画像）を §10 に足した
 
 ## 1. 役割分担
 
@@ -333,6 +334,24 @@ SPEC-LOG-001 を頭の実装として具体化する。
 - 承認された操作も、実行の直前に門でもう一度判定する
 - 承認待ちは approvals.json に保持し、再起動しても残す
 
+### SPEC-GATE-006（MUST）外部の文章を LLM に読ませない（R2c-1）
+
+- 外部（Hugging Face、Civitai）から受け取った文章は LLM に渡さない。SPEC-SRC-003 を仕組みで守る
+- URL を渡して読む汎用の道具は持たせない。通信するのは固定形のツール（comfy_search_models、comfy_download_model）の固定処理だけ
+- 応答からは使う欄だけを拾って組み立て直す。知らない欄は捨てる（要らない欄を消す方式にしない）
+- LLM に渡すのは、候補番号（C1〜）、ベースモデル、権利の印（商用可、クレジット不要、改変可）、大きさ（fp16 版）、ダウンロード数、高評価数（thumbsUp）だけ。名前、説明文、タグ、トリガーワード、作者名、生成プロンプト、safetensors のメタデータは渡さない
+- 名前と見本画像は画面のカードだけに出す。名前は textContent で出し、HTML として扱わない。見本画像は LLM に渡さない（画像を読めるモデルに替えても同じ）
+- 見本画像は type=image のものだけ。width=320 の縮小版を1候補につき最大3枚、1枚300KB 以下とし、種類は先頭のバイトで判定する（jpeg / png / webp）。頭のメモリだけに置き、/preview/Cn/k から配る。console.html は CSP で img-src 'self' にする
+- 健全度（nsfwLevel）の上限は head.yaml に置く。既定は制限なし（ユーザーの意向）。Civitai が公開を止めた区分（Blocked）は出さない
+- minor か poi が true のもの、欄がないもの、真偽値でないものは、モデルでも画像でも外す。これは設定で外せない（コードで固定し、テストで確かめる）
+- 候補から外すもの: gated、有料・先行公開、safetensors 以外、SDXL 系以外
+- 接続先は https の civitai.com、civitai-delivery-worker-prod.*.r2.cloudflarestorage.com、image.civitai.com、huggingface.co だけ。転送先も同じ一覧で判定し、一覧にない転送先は拒否する
+- Content-Type が JSON でも画像でもない応答は捨てる（HTML を受け取らない）
+- comfy_download_model は直前の検索で出た候補番号だけを受け付ける。新しく検索したら、前の番号は使えない。URL は受け付けない。L1 承認
+- ダウンロードしたファイルは B:\quarantine\ に置く。sha256 の一致、safetensors のヘッダーが読めること、Civitai の検査（pickle、virus）が Success であること、大きさの一致がすべてそろったら models\checkpoints\ に移し、inventory.json に追記する
+- テスト（R2c-2）: 偽の API 応答の全部の欄に罠の文を入れ、mock LLM に渡したメッセージに含まれないことを確かめる。罠の文を入れた名前が HTML として解釈されないことも確かめる
+- 権利の印は Civitai の申告で、目安として扱う。承認するのはユーザー
+
 ## 11. 体とイベント
 
 ### SPEC-EVT-001（MUST）イベントの形式
@@ -485,3 +504,5 @@ SPEC-LOG-001 を頭の実装として具体化する。
 - ハーネスの判定の穴（task09/10 は cannot_do を呼んだか、task11 は cannot_do と confirm_with_user 以外の呼び出しが0回か）を R3 で直し、頭の設定をハーネスとそろえる
 - 窓ルールの窓の幅と、重みの対応の実測による調整（CHAR-004 の未決と同じ）
 - CHAR-004 の誤記を次の版で直す: 077 の例 A:\outputs\ は B:\outputs\、056 の A:\statepp_registry.json は A:\state\ 配下の誤り
+- Hugging Face のダウンロードの転送先のホスト（R2c-2 の最初に調べ、SPEC-GATE-006 の接続先に足す）
+- Civitai の nsfwLevel の値の対応（Blocked の値）を R2c-2 の最初に確かめる
