@@ -213,3 +213,16 @@
 - 未決: 入れた後の名前変更は ComfyUI のワークフローが古い名前を参照するため R2c-3 で検討
 - 手順の教訓: PowerShell の変数名は大文字小文字を区別しない（$S と $s は同じ）。スクリプトでは大文字小文字だけ違う名前を使わない。控えの一致確認はファイルの存在とハッシュが空でないことを先に確かめる
 - 次: R2c-3 で 4 つのツール（comfy_search_models、comfy_download_model、comfy_list_models、comfy_generate）をつなぐ。SPEC-GATE-006 への名前の決まりの記入は v2.1 §10 の次の更新で
+
+## 2026-12-08 R2c-3a 画像モデルのツール（一覧・検索）を頭につないだ
+
+- 済: companion\tools_comfy.py を新規作成。comfy_list_models（L0、checkpoints の一覧）と comfy_search_models（L0、net_fetch 経由で Civitai を検索）。head.yaml の tools で登録する。テスト 169 本（+16）
+- 頭の変更: LLM が書いた引数はツールの説明にある項目だけ残し、保存先などは頭が門の判定の前に上書きする（fixed_args）。結果の screen 部分は LLM に渡さず画面にだけ送る（screen イベント）。ツールの例外は種類の名前だけ残す。外部と通信するツールのエラーは短い語の形でなければ external_error に置き換える
+- 画面: console.html にモデルのカード（名前・ベースモデル・大きさ・商用可否・見本の枚数）。名前は textContent だけで表示。見本画像は R2c-3b で頭を経由して届ける
+- 本番確認（読むだけ）: 一覧は sd_xl_base_1.0.safetensors（6.5GB）、隠したファイル 0。検索は 20 件中 候補 3・blocked 2・表示上限超え 15 で数が一致。LLM に渡る部分は候補番号・ベースモデル・権利の印・大きさ・人気の数字だけ。名前・説明文・タグは入っていない
+- わかったこと: harness の sd15_txt2img.json は名前だけ SD1.5 で、中身は SDXL 用（sd_xl_base_1.0、832×1216）。companion\workflows\sdxl_txt2img.json として写して使う
+- 決定（12-08）: harness の comfy.py は使い回さない（urllib の自動転送・プロキシ読み取り、エラーに ComfyUI の返事がそのまま入る、保存先が相対パス）。127.0.0.1 だけにつなぐ comfy_client.py を http.client で新しく書く
+- 決定（12-08）: ComfyUI に追加部品（custom nodes、ComfyUI-Manager）は入れない（任意のプログラムを動かせるため）。ComfyUI が 127.0.0.1 で待ち受けているかは R4 の起動オプション変更のときに確かめる
+- 決定（12-08）: モデルのダウンロード（数分かかる）は最初から裏で動かす（サーバーの鍵で画面の知らせと承認のタイムアウトが止まるため）。画像の生成は R2c では終わるまで待つ形のまま
+- 未決: llm.py の Ollama 通信（requests）もプロキシ設定を読まないようにする。net_fetch に 6.5GB を少しずつファイルに書く版が要る
+- 次: R2c-3b で comfy_client.py と comfy_generate（終わるまで待つ形、生成の前に LLM を VRAM から降ろす）と見本画像の中継。R2c-3c でダウンロードを裏で動かす仕組み、承認カードでの名前の変更、検査、格納、inventory.json への記録

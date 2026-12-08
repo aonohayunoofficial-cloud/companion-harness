@@ -13,6 +13,7 @@ body { font-family: sans-serif; margin: 0; display: flex; flex-direction: column
 .cannot_do, .confirm { color: #06c; }
 .sys { color: #888; font-size: 12px; }
 .ap { border: 1px solid #c90; background: #fff8e6; margin: 4px 8px; padding: 6px; }
+.card { border: 1px solid #9ab; background: #f4f8ff; margin: 4px 0; padding: 6px; }
 #bar { display: flex; padding: 8px; gap: 6px; }
 #text { flex: 1; }
 </style>
@@ -70,6 +71,26 @@ function addApproval(e) {
   document.getElementById("approvals").appendChild(d);
 }
 
+function addCards(e) {
+  // names come from outside: textContent only, never innerHTML
+  const box = document.createElement("div");
+  for (const c of (e.cards || [])) {
+    const d = document.createElement("div");
+    d.className = "card";
+    const t = document.createElement("div");
+    t.textContent = String(c.id) + "  " + String(c.name);
+    d.appendChild(t);
+    const m = document.createElement("div");
+    m.className = "sys";
+    m.textContent = String(c.base) + " / " + String(c.size_gb) + " GB / " +
+      (c.commercial ? "商用可" : "商用不可") + " / 見本 " + String(c.images) + " 枚";
+    d.appendChild(m);
+    box.appendChild(d);
+  }
+  logEl.appendChild(box);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
 function handle(e) {
   if (e.type === "say") line(e.text, e.kind || "reply");
   else if (e.type === "user_message") line("you: " + e.text, "you");
@@ -77,6 +98,7 @@ function handle(e) {
     for (const k of ["model", "busy", "thinking"]) if (k in e) st[k] = e[k];
     showStatus();
   } else if (e.type === "approval_request") addApproval(e);
+  else if (e.type === "screen" && e.kind === "model_cards") addCards(e);
   else if (e.type === "approval_closed") {
     const d = document.getElementById("ap-" + e.id);
     if (d) d.remove();

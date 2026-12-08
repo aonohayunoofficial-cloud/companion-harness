@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import time
 from datetime import datetime
@@ -63,9 +64,23 @@ def _args(raw) -> dict:
     return {}
 
 
+SAFE_ERROR = re.compile(r"[A-Za-z_]{1,40}")
+
+
+def _tool_args(entry: dict, args: dict) -> dict:
+    """Keep only the keys in the tool schema, then the head's fixed values win (SPEC-GATE-006)."""
+    props = (entry.get("parameters") or {}).get("properties")
+    out = dict(args) if props is None else {k: v for k, v in args.items() if k in props}
+    out.update(entry.get("fixed_args") or {})
+    return out
+
+
 def build_head(cfg_path=None, models_path=None, tools=None):
     """Real head from config files. Starting it may migrate the real current.json."""
     cfg = load_config(cfg_path or os.path.join(HERE, "config", "head.yaml"))
+    if tools is None:  # R2c-3a: tools come from head.yaml "tools"
+        from tools_comfy import make_tools
+        tools = make_tools(cfg)
     name, llm = load_llm(models_path or os.path.join(HERE, "config", "models.yaml"),
                          cfg["llm"]["timeout_s"])
     return Head(cfg, llm, name, tools)
@@ -216,6 +231,8 @@ class Head:
     # ---- tools
     def _call_tool(self, name: str, args: dict):
         """One tool call. Returns (result for the LLM, events, ends_turn)."""
+        if name in self.tools:
+            args = _tool_args(self.tools[name], args)
         d = self.gate.check(name, args)
         info = {"tool": name, "args_hash": d.args_hash, "verdict": d.verdict, "level": d.level,
                 "reason": d.reason, "attempt": self._attempt(name, d.args_hash)}
@@ -231,16 +248,22 @@ class Head:
             self.log_event("tool", result="pending", error=None, approval_id=aid, **info)
             return ({"result": "pending_approval", "approval_id": aid},
                     [self._approval_event(self.approvals.pending[aid])], True)
-        return self._execute(name, args, d.args_hash, info), [], False
+        res, evs = self._execute(name, args, d.args_hash, info)
+        return res, evs, False
 
-    def _execute(self, name: str, args: dict, h: str, info: dict) -> dict:
+    def _execute(self, name: str, args: dict, h: str, info: dict) -> tuple:
+        entry = self.tools[name]
         try:
-            res = self.tools[name]["run"](args)
+            res = entry["run"](args)
         except Exception as e:  # a tool bug must not kill the head
-            res = {"result": "error", "error": repr(e)}
+            res = {"result": "error", "error": type(e).__name__}  # no message text (SPEC-GATE-006)
         if not isinstance(res, dict):
             res = {"result": "error", "error": "bad tool result"}
+        res = dict(res)
+        screen = res.pop("screen", None)  # for the body only, never for the LLM
         ok = res.get("result") == "ok"
+        if not ok and entry["decl"].get("external") and not SAFE_ERROR.fullmatch(str(res.get("error"))):
+            res["error"] = "external_error"
         self.gate.failures.record(name, h, ok)
         if ok:
             self.state["done_steps"] = (self.state["done_steps"]
@@ -251,7 +274,10 @@ class Head:
                                                  "error": res.get("error")}])[-RECENT_FAILURES_MAX:]
         self.log_event("tool", result="ok" if ok else "error",
                        error=None if ok else res.get("error"), **info)
-        return res
+        evs = []
+        if ok and isinstance(screen, dict):
+            evs.append(self.event("screen", **{k: v for k, v in screen.items() if k not in ("type", "ts")}))
+        return res, evs
 
     # ---- approvals
     def _approval_event(self, rec: dict) -> dict:
@@ -292,7 +318,8 @@ class Head:
                 out.append(self.say(text=rec["tool"] + ": denied (" + d.reason + ")",
                                       kind="error"))
             else:
-                res = self._execute(rec["tool"], rec["args"], d.args_hash, info)
+                res, evs = self._execute(rec["tool"], rec["args"], d.args_hash, info)
+                out += evs
                 out.append(self.say(text=rec["tool"] + ": " + str(res.get("result")),
                                       kind="tool_result"))
         self._save_state()
