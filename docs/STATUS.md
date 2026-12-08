@@ -150,3 +150,14 @@
 - Shape のあとは BHV-079 の Y/N で確認する（このまま塗る／ちょっと直す／作り直す）
 - 置き場所: A:\Hunyuan3D\（L1、新しい行）と B:\outputs\3d\<プロジェクト名>\（L0）
 - R3 の比較に Qwen3.8-27B を4つ目の候補として入れる（SPEC-LLM-001 の不採用を取り消す。タグの確認、pull、models.yaml は次の作業）
+
+## 2026-12-08 Qwen3.8-27B を候補に追加、Blender の導入予定
+
+- qwen3.8:27b を 11435 に pull した（16.5GB、Q4_K_M、27.3B、capabilities: completion / vision / tools / thinking、文脈の最大 262144）
+- models.yaml に 'qwen3.8:27b' を足した。active は glm-4.7-flash のまま。R3 の比較は4候補（glm-4.7-flash、qwen3.6、gemma4:26b、qwen3.8:27b）
+- SPEC-LLM-001 の「Qwen3.8-27B は KV が大きく不採用」は取り消し、R3 で測って決める（v2.1 §1〜§7 は書き換えない。この行で上書きする）
+- R3 で測るもの: 返事の速さ、切り替え後の読み込み時間（15秒基準）、32K 文脈でのメモリ使用量、cannot_do を正しく呼ぶか、日本語の自然さ
+- vision はあるが、SPEC-GATE-006 のとおり見本画像は LLM に渡さない
+- Qwen3-Swallow は不採用（ツール呼び出しを学習していない、推論を止められない）。R5 のあとも日本語に不満があれば、言い回しの整形だけを任せる案を考える
+- Qwen4-35B-A3B は見送り（思考を切ると、履歴が長いときに出力の形を守らない報告がある。直ったら考える）
+- 忘れないこと: Blender 本体と VRM Add-on for Blender の導入。置き場所の案は A:\Blender\（L1、paths.yaml に行を足す）。導入は L2 で手順を確かめながら行う。時期は 3D の実装（SPEC-3D-001、R2c のあと）に合わせる

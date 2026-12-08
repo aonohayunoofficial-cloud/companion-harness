@@ -1,6 +1,6 @@
 # models.yaml - LLM selection (SPEC-HEAD-002 in SPEC-AGENT-002 v2.0)
 # To switch: change only the "active" line.
-#   glm-4.7-flash | qwen3.6 | 'gemma4:26b' (keep quotes) | mock
+#   glm-4.7-flash | qwen3.6 | 'gemma4:26b' | 'qwen3.8:27b' (keep quotes) | mock
 # mock = fixed replies, no LLM call (gate/state/log tests)
 version: 1
 active: glm-4.7-flash
@@ -11,4 +11,5 @@ models:
   glm-4.7-flash: {provider: ollama, model: 'glm-4.7-flash'}
   qwen3.6:       {provider: ollama, model: 'qwen3.6'}
   'gemma4:26b':  {provider: ollama, model: 'gemma4:26b'}
+  'qwen3.8:27b': {provider: ollama, model: 'qwen3.8:27b'}
   mock:          {provider: mock}
