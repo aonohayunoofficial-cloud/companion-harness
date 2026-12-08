@@ -161,3 +161,15 @@
 - Qwen3-Swallow は不採用（ツール呼び出しを学習していない、推論を止められない）。R5 のあとも日本語に不満があれば、言い回しの整形だけを任せる案を考える
 - Qwen4-35B-A3B は見送り（思考を切ると、履歴が長いときに出力の形を守らない報告がある。直ったら考える）
 - 忘れないこと: Blender 本体と VRM Add-on for Blender の導入。置き場所の案は A:\Blender\（L1、paths.yaml に行を足す）。導入は L2 で手順を確かめながら行う。時期は 3D の実装（SPEC-3D-001、R2c のあと）に合わせる
+
+## 2026-12-08 R2c-2b 候補の組み立て直し（model_search.py）
+
+- companion\model_search.py を追加した（SPEC-GATE-006）。Civitai の JSON から決まった欄だけを拾い、LLM 用（数字、真偽値、こちらで決めた語だけ）、カード用（名前、見本画像の URL）、ダウンロード用に分ける。通信もファイル操作もしない
+- テストは69本（前の49本＋model_search 20本）。罠の文を全部の欄に入れても LLM 用の出力に残らないこと、minor と poi が false ちょうどでなければ外すこと、接続先の判定のすり抜け、名前の制御文字の除去を確かめる
+- 実データでの確認（results\r2c2c_real_check_20261208.txt）: 20件のうち15件が候補になり、見本画像は各3枚、ファイルは fp16 版の 6.5GB。外れた5件の理由は未確認（次の段階で理由ごとに数える）
+- 公式の説明と実物の違い: allowCommercialUse は説明では "{Image,RentCivit}" の文字列、実物は配列。両方の形で判定する。mode（Archived / TakenDown）は問題のないモデルには欄がなく、入っていたら外す
+- pickleScanResult と virusScanResult の欄は実在し、Success を確かめた。バージョンに earlyAccessEndsAt の欄はない（先行公開は availability が Public かどうかで外れる）
+- nsfwLevel: 画像は 1 / 2 / 4 / 8 / 16 のどれか1つ。モデルはその足し合わせ。32 はモデルにだけ出る（60、61）ので Blocked と判断し、そのモデルを外す。画像はこの5つの値ちょうどのときだけ使う
+- Hugging Face: ダウンロードは us.aws.cdn.hf.co に転送される。接続先には「.cdn.hf.co で終わるホスト」として足した。最初の応答の X-Linked-Etag が sha256 で、手元の SDXL base と一致した
+- Blender: AgentUser 用に A:\Blender\ へ最初から入れる（メインユーザーの Blender は使わない）。zip 版を使い、設定と追加機能もこのフォルダの中に置く（やり方は導入時に公式の説明で確かめる）
+- 次: 外したモデルを理由ごとに数える → 通信の部分（転送のたびに接続先を確かめる、Content-Type の確認、大きさの上限）→ 見本画像の配り口（/preview）とカードの表示
