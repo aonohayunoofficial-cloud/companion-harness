@@ -241,5 +241,32 @@ class TestDocsShape(unittest.TestCase):
                 self.assertEqual(run(make_model(mode=mode))["llm"], [])
         self.assertEqual(len(run(make_model(mode=None))["llm"]), 1)
 
+
+class TestDropped(unittest.TestCase):
+    """Reasons for dropped models (R2c-2d). Our own words only."""
+
+    def test_reasons(self):
+        r = run(make_model(nsfwLevel=60), make_model(minor=True), make_model(mode="Archived"),
+                make_model(type="LORA"), make_model(availability="Private"),
+                make_model(modelVersions=[make_version(baseModel="Flux.1 D")]),
+                make_model(nsfwLevel="1"), 1, make_model(), limit=10)
+        self.assertEqual(len(r["llm"]), 1)
+        self.assertEqual(r["dropped"], {"blocked": 1, "minor_or_poi": 1, "moderated": 1,
+                                        "not_checkpoint": 1, "not_public": 1,
+                                        "no_usable_version": 1, "bad_nsfw_level": 1, "bad_item": 1})
+
+    def test_over_limit(self):
+        r = run(*[make_model(id=i) for i in range(5)])
+        self.assertEqual(len(r["llm"]), 3)
+        self.assertEqual(r["dropped"], {"over_limit": 2})
+
+    def test_bad_response(self):
+        self.assertEqual(ms.normalize_civitai(None)["dropped"], {"bad_response": 1})
+
+    def test_trap_not_in_dropped(self):
+        r = run(make_model(name=TRAP, description=TRAP, nsfwLevel=60), make_model(name=TRAP, minor=True))
+        self.assertNotIn(MARK, json.dumps(r["dropped"], ensure_ascii=False))
+        self.assertEqual(r["dropped"], {"blocked": 1, "minor_or_poi": 1})
+
 if __name__ == "__main__":
     unittest.main()

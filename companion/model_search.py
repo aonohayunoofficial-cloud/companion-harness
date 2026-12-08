@@ -161,31 +161,54 @@ def _pick_version(m):
 
 
 def normalize_civitai(data, max_level=None, limit=3):
-    """Civitai /api/v1/models JSON -> {"llm": [...], "cards": {...}, "downloads": {...}}."""
-    result = {"llm": [], "cards": {}, "downloads": {}}
+    """Civitai /api/v1/models JSON -> {"llm", "cards", "downloads", "dropped"}.
+
+    dropped: {reason: count}. Reason names are our own words, safe for logs and the LLM.
+    """
+    result = {"llm": [], "cards": {}, "downloads": {}, "dropped": {}}
+    dropped = result["dropped"]
+
+    def drop(reason):
+        dropped[reason] = dropped.get(reason, 0) + 1
+
     items = data.get("items") if isinstance(data, dict) else None
     if not isinstance(items, list):
+        drop("bad_response")
         return result
     for m in items:
         if len(result["llm"]) >= limit:
-            break
-        if not isinstance(m, dict) or m.get("type") != "Checkpoint":
+            drop("over_limit")
+            continue
+        if not isinstance(m, dict):
+            drop("bad_item")
+            continue
+        if m.get("type") != "Checkpoint":
+            drop("not_checkpoint")
             continue
         if m.get("availability") != "Public":
+            drop("not_public")
             continue
         if m.get("mode") is not None:
+            drop("moderated")
             continue
         if m.get("minor") is not False or m.get("poi") is not False:
+            drop("minor_or_poi")
             continue
         lv = m.get("nsfwLevel")
-        if not _is_int(lv) or lv < 0 or lv & BLOCKED_BIT:
+        if not _is_int(lv) or lv < 0:
+            drop("bad_nsfw_level")
+            continue
+        if lv & BLOCKED_BIT:
+            drop("blocked")
             continue
         picked = _pick_version(m)
         if picked is None:
+            drop("no_usable_version")
             continue
         v, base, f = picked
         vid = v.get("id")
         if not _is_int(vid):
+            drop("bad_version_id")
             continue
         if f["file_name"] is None:
             f["file_name"] = "civitai_%d.safetensors" % vid

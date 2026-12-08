@@ -173,3 +173,9 @@
 - Hugging Face: ダウンロードは us.aws.cdn.hf.co に転送される。接続先には「.cdn.hf.co で終わるホスト」として足した。最初の応答の X-Linked-Etag が sha256 で、手元の SDXL base と一致した
 - Blender: AgentUser 用に A:\Blender\ へ最初から入れる（メインユーザーの Blender は使わない）。zip 版を使い、設定と追加機能もこのフォルダの中に置く（やり方は導入時に公式の説明で確かめる）
 - 次: 外したモデルを理由ごとに数える → 通信の部分（転送のたびに接続先を確かめる、Content-Type の確認、大きさの上限）→ 見本画像の配り口（/preview）とカードの表示
+
+## 2026-12-08 R2c-2d 外した理由を数える
+
+- normalize_civitai の戻り値に dropped（理由ごとの件数）を足した。理由の名前はこちらで決めた語だけ（blocked、minor_or_poi、moderated、not_public、not_checkpoint、bad_nsfw_level、no_usable_version、over_limit など）。テストは73本
+- 実データ（100件、results\r2c2d_real_check_20261208.txt）: 候補77、blocked 22（生の値で直接数えた22と一致）、no_usable_version 1。合計が100と一致した。見本画像は候補ごとに1〜3枚。商用不可の候補は9件（外さず印で渡す）
+- 次の通信部分は urlopen を使わず http.client で書く。urlopen は転送を自動でたどり、Windows ではレジストリのプロキシ設定も読むため（Python 公式の説明で確認）。要求ごとに接続先を一覧で確かめ、転送は最大3回、Content-Type が JSON か画像でなければ本文を読まずに切り、大きさの上限で打ち切る（companion\net_fetch.py）
