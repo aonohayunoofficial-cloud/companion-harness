@@ -179,3 +179,14 @@
 - normalize_civitai の戻り値に dropped（理由ごとの件数）を足した。理由の名前はこちらで決めた語だけ（blocked、minor_or_poi、moderated、not_public、not_checkpoint、bad_nsfw_level、no_usable_version、over_limit など）。テストは73本
 - 実データ（100件、results\r2c2d_real_check_20261208.txt）: 候補77、blocked 22（生の値で直接数えた22と一致）、no_usable_version 1。合計が100と一致した。見本画像は候補ごとに1〜3枚。商用不可の候補は9件（外さず印で渡す）
 - 次の通信部分は urlopen を使わず http.client で書く。urlopen は転送を自動でたどり、Windows ではレジストリのプロキシ設定も読むため（Python 公式の説明で確認）。要求ごとに接続先を一覧で確かめ、転送は最大3回、Content-Type が JSON か画像でなければ本文を読まずに切り、大きさの上限で打ち切る（companion\net_fetch.py）
+
+## 2026-12-08 R2c-2e 通信部品（net_fetch.py）
+
+- 済: companion\net_fetch.py を新規作成。頭が外部と通信する唯一の入口（SPEC-GATE-006）。テスト 103 本（+30）。テストは偽の応答のみで本物の通信なし
+- 決まり: http.client のみ使用（urllib の自動転送とプロキシ自動読み取りを避ける）。https・443 番のみ。userinfo（名前@）・`\`・空白・制御文字・非 ASCII を含む URL は拒否。ホスト名は英小文字・数字・`.`・`-` のみ
+- 最初の URL も転送先も、接続する前に許可一覧で確認。転送は最大 3 回。`//host` 形式の転送先も同じ確認を通る
+- 本文: 200 以外、Content-Type 不一致、圧縮（Content-Encoding が identity 以外）のときは本文を読まずに切断。大きさ上限（Content-Length と受信中の両方）と全体時間上限（少しずつ送る相手も打ち切る）
+- TLS: ssl.create_default_context()（証明書とホスト名の確認、TLS 1.2 以上）。環境変数 SSLKEYLOGFILE が設定されていたら通信しない（暗号鍵がファイルに書かれるため）
+- エラー: 理由の語・状態番号・許可済みホストだけ。http.client / ssl / OS のエラーは timeout / tls / network に置き換え、元の文章は捨てる（相手の文章がログ経由で LLM に届く道を塞ぐ）
+- 見直しで直した穴: ライブラリのエラー文に相手の文章が混ざる件、`\` 入り URL が許可判定をすり抜ける件、同じ名前のヘッダーが重複したときと `//host` 転送のテスト不足
+- 次: ダウンロード後の検査部品。sha256 照合と safetensors ヘッダーの確認（先頭 8 バイトの長さ、ヘッダー 100MB 上限、JSON として読めること、各データの位置 data_offsets がファイルの範囲内で隙間・重なりがなく、最後がファイル末尾と一致すること）。CVE-2026-70660（stable-diffusion.cpp で data_offsets を確かめずに信用していた件）を受けて追加
