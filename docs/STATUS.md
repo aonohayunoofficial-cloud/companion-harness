@@ -201,3 +201,15 @@
 - 実物確認: sd_xl_base_1.0.safetensors が通過（データ 2515 個すべて F16、末尾一致、sha256 一致）
 - 未決: 型の一覧は 15 種類。公式最新版は 22 種類（F4・F6 など 1 バイト未満の型、F8_E8M0、FNUZ、C64）。足りない型のファイルは bad_dtype で quarantine に残る（安全側）。必要になったら追加を検討
 - 次: quarantine から models\checkpoints\ への移動。検査したファイルと移動するファイルが同じであることを保証する（検査と移動の間のすり替え防止）
+
+## 2026-12-08 R2c-2h 入れる部品（model_install.py）と名前の決め方
+
+- 済: companion\model_install.py を新規作成。B:\quarantine\ の検査済みファイルを models\checkpoints\ に入れる。テスト 153 本（+23）
+- B: から A: への移動は Windows では「コピー＋削除」で一瞬ではない（MoveFileEx の説明）。そこで頭が自分で 1 回だけ読み、移動先と同じフォルダーの .part に書きながら sha256 を計算 → バイト数・sha256・ヘッダーを確認 → 同じフォルダー内で rename（上書きしない。Windows で確認するテストあり）→ 本番ファイルをもう一度検査し、違えば取り除いて失敗
+- 元と移動先の途中にリンクがあれば拒否。入れた後の使用率 90% 超で拒否、80% 超で警告（SPEC-CAP-001）。quarantine の元ファイルは残す（削除は L1 の別手順）
+- 実物確認（読むだけ）: B:\quarantine、A:\ComfyUI\ComfyUI\models\checkpoints ともにリンクなし。SDXL base も checkpoints にある。A: 使用率 25.8%
+- 決定（12-08）: ダウンロードしたファイルの名前は、決まった処理が Civitai のモデル名から案を作り、承認カードに出す（例 sdxl_epicrealism-xl-purefix_v81744.safetensors）。ボタンは「この名前で」「名前を変える」。承認後は名前で指示できる
+- 決定（12-08）: 名前の安全は 3 つの壁で守る。①LLM が名前を見るのは承認後だけ（外から来た文章のため）②使える文字は英小文字・数字・`_.-` だけ（日本語だけの名前は案が「model」になる）③長さに上限。Windows の予約名（CON・NUL・COM1 など、拡張子付きも同じ）は name_ok で拒否
+- 未決: 入れた後の名前変更は ComfyUI のワークフローが古い名前を参照するため R2c-3 で検討
+- 手順の教訓: PowerShell の変数名は大文字小文字を区別しない（$S と $s は同じ）。スクリプトでは大文字小文字だけ違う名前を使わない。控えの一致確認はファイルの存在とハッシュが空でないことを先に確かめる
+- 次: R2c-3 で 4 つのツール（comfy_search_models、comfy_download_model、comfy_list_models、comfy_generate）をつなぐ。SPEC-GATE-006 への名前の決まりの記入は v2.1 §10 の次の更新で
