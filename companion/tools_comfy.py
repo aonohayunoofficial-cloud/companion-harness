@@ -8,6 +8,7 @@ comfy_search_models L0  searches Civitai through net_fetch. The LLM gets our wor
 - A new search replaces the previous candidates (comfy_download_model, R2c-3c, uses them).
 """
 import json
+import re
 import secrets
 import threading
 import time
@@ -16,6 +17,7 @@ import os
 from urllib.parse import quote, urlencode, urlsplit
 
 import comfy_client as cc
+import model_download as md
 import model_install as mi
 import model_search as ms
 import net_fetch as nf
@@ -109,6 +111,7 @@ class SearchTool:
         self.pv_lock = threading.Lock()
         self.pv_sem = threading.BoundedSemaphore(3)
         self.last = {}
+        self.last_info = {}
 
     def preview_url(self, gen, cid, n):
         """URL of preview n (1-based) of candidate cid in search gen, else None."""
@@ -141,6 +144,7 @@ class SearchTool:
 
     def run(self, args):
         self.last = {}
+        self.last_info = {}
         gen = self.pv[0] + 1
         self.pv = (gen, {})
         with self.pv_lock:
@@ -168,6 +172,7 @@ class SearchTool:
             return {"result": "error", "error": "bad_json"}
         out = ms.normalize_civitai(data, max_level=self.max_level, limit=self.limit)
         self.last = out["downloads"]
+        self.last_info = {c["id"]: dict(c, name=out["cards"][c["id"]]["name"]) for c in out["llm"]}
         self.pv = (gen, {c["id"]: list(out["cards"][c["id"]]["images"]) for c in out["llm"]})
         res = {"result": "ok", "candidates": out["llm"], "dropped": out["dropped"]}
         if out["llm"]:
@@ -297,10 +302,92 @@ class GenerateTool:
                 "screen": {"kind": "image", "file": name}}
 
 
-def make_tools(cfg, fetch=None, client=None):
+CID = re.compile(r"C[0-9]{1,2}")
+START_LINE = "必要なものそろえてくるね！ダウンロード始めるよ。"  # 12-09, said when the download starts
+NAME_LINES = {  # fixed lines (12-09). Built by the head, never by the LLM.
+    "bad_name": "英小文字と数字と _ . - だけでお願い！（最後の .safetensors はなくてもいいよ）",
+    "exists": "その名前のモデルはもうあるよ。別の名前にしよ？",
+}
+
+
+class DownloadTool:
+    """comfy_download_model (R2c-3c-2). L1. The LLM gives a candidate id only.
+    prepare(): candidate id -> numbers and the fixed URL from the last search, plus the name card.
+    run(): streams the file into B:\\quarantine\\ (the head runs it in a background thread)."""
+
+    def __init__(self, cfg, search, download=None):
+        c = cfg.get("comfy") or {}
+        self.ck_dir = c.get("checkpoints_dir")
+        self.search = search
+        self.download = download or md.download
+
+    def _exists(self, name):
+        try:
+            return bool(self.ck_dir) and os.path.lexists(os.path.join(self.ck_dir, name))
+        except (OSError, ValueError):
+            return True
+
+    def prepare(self, args):
+        cid = args.get("candidate_id")
+        if not isinstance(cid, str) or not CID.fullmatch(cid.strip()):
+            return {"error": "bad_candidate"}
+        cid = cid.strip()
+        d = self.search.last.get(cid)
+        info = self.search.last_info.get(cid)
+        if not d or not info:
+            return {"error": "unknown_candidate"}
+        try:
+            proposed = mi.propose_name(info["name"], info["base"], d["version_id"])
+        except mi.InstallError:
+            return {"error": "bad_name"}
+        if self._exists(proposed):
+            return {"error": "already_installed"}
+        new = {"version_id": d["version_id"], "url": d["url"], "sha256": d["sha256"],
+               "size_bytes": d["size_bytes"], "dest_dir": args.get("dest_dir")}
+        card = {"kind": "model_download", "original": info["name"], "proposed": proposed,
+                "base": info["base"], "size_gb": info["size_gb"], "commercial": info["commercial"],
+                "credit_required": info["credit_required"], "modify_ok": info["modify_ok"],
+                "line": "もともと「%s」って名前なんだけど、「%s」のほうが私はいいと思うなぁ。どう思う？"
+                        % (info["name"], proposed),
+                "ask_line": "もっといい名前ありそう？おしえて！"}
+        return {"args": new, "card": card}
+
+    def name_check(self, name):
+        """(None, None, fixed name) or (reason, fixed line, None)."""
+        s = name.strip().lower() if isinstance(name, str) else ""
+        if not s.endswith(".safetensors"):
+            s += ".safetensors"
+        if not mi.name_ok(s):
+            return "bad_name", NAME_LINES["bad_name"], None
+        if self._exists(s):
+            return "exists", NAME_LINES["exists"], None
+        return None, None, s
+
+    def run(self, args, cancel=None, on_progress=None):
+        try:
+            qname = md.quarantine_name(args.get("version_id"))
+            r = self.download(args.get("url"), args.get("dest_dir"), qname, args.get("sha256"),
+                              args.get("size_bytes"), cancel=cancel, on_progress=on_progress)
+        except md.DownloadError as e:
+            return {"result": "error", "error": e.reason}
+        return {"result": "ok", "file": qname, "bytes": r["bytes"], "size_diff": r["size_diff"]}
+
+    @staticmethod
+    def finish_line(status, dl):
+        if status == "done":
+            gb = (dl.get("bytes") or 0) / 1024 ** 3
+            return ("ダウンロードできたよ！（%.1f GB）いまは隔離フォルダーにあるから、"
+                    "検査してから使えるようにするね。" % gb)
+        if status == "cancelled":
+            return "ダウンロードは止めたよ。途中のファイルは消しておいた。"
+        return "ダウンロードに失敗しちゃった…（%s）" % (dl.get("error") or "unknown")
+
+
+def make_tools(cfg, fetch=None, client=None, download=None):
     c = cfg.get("comfy") or {}
     search = SearchTool(cfg, fetch)
     gen = GenerateTool(cfg, client=client)
+    dl = DownloadTool(cfg, search, download)
     tools = {
         "comfy_list_models": {
             "decl": {"name": "comfy_list_models", "level": "L0", "writes": [], "external": False,
@@ -342,6 +429,24 @@ def make_tools(cfg, fetch=None, client=None):
             "fixed_args": {"out_dir": c.get("images_dir")},
             "gpu_job": True,
             "run": gen.run,
+        },
+        "comfy_download_model": {
+            "decl": {"name": "comfy_download_model", "level": "L1", "writes": ["QUARANTINE"],
+                     "external": True, "path_args": {"dest_dir": "write"}},
+            "description": ("Download one model found by the last comfy_search_models, by its candidate id "
+                            "(C1, C2, ...). The user approves it on a card on the screen and may rename it. "
+                            "It runs in the background; the result appears later in the state (download). "
+                            "A new search makes old candidate ids invalid."),
+            "parameters": {"type": "object", "properties": {
+                "candidate_id": {"type": "string", "description": "C1, C2, ... from the last search"}},
+                "required": ["candidate_id"]},
+            "fixed_args": {"dest_dir": c.get("quarantine_dir")},
+            "prepare": dl.prepare,
+            "name_check": dl.name_check,
+            "finish_line": dl.finish_line,
+            "start_line": START_LINE,
+            "background": True,
+            "run": dl.run,
         },
     }
     enabled = cfg.get("tools")

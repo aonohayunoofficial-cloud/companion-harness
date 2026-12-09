@@ -83,7 +83,7 @@ class Approvals:
     def _save(self) -> None:
         atomic_write_json(self.path, {"version": 1, "pending": self.pending})
 
-    def add(self, decision, args: dict, steps: list | None = None) -> str:
+    def add(self, decision, args: dict, steps: list | None = None, card: dict | None = None) -> str:
         now = self.clock()
         aid = uuid.uuid4().hex[:8]
         expires = None
@@ -94,8 +94,21 @@ class Approvals:
             "level": decision.level, "escalated": decision.escalated, "steps": steps or [],
             "created": now.isoformat(timespec="seconds"), "expires": expires,
         }
+        if card is not None:  # R2c-3c-2: the name card (for the screen only)
+            self.pending[aid]["card"] = card
         self._save()
         return aid
+
+    def extend(self, aid: str):
+        """R2c-3c-2: restart the L1 timeout once (free-name button). Card approvals only."""
+        self.expire()
+        rec = self.pending.get(aid)
+        if rec is None or rec["level"] != "L1" or rec.get("extended") or not rec.get("card"):
+            return None
+        rec["expires"] = (self.clock() + timedelta(seconds=self.timeout_s)).isoformat(timespec="seconds")
+        rec["extended"] = True
+        self._save()
+        return rec
 
     def expire(self) -> list:
         now = self.clock()

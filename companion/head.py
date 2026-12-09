@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import threading
 import time
 from datetime import datetime
 
@@ -111,6 +112,18 @@ class Head:
                          FailureBook(read_json(self.failures_path, {})))
         self.system_prompt = _read_text(_resolve(cfg["system_prompt_file"]))
         self.state = self._load_or_migrate()
+        # R2c-3c-2: one background job (download) at a time. The server replaces emit / run_locked.
+        self.bg = None
+        self.last_bg = None
+        self.bg_cancel = None
+        self._outbox = []
+        self.emit = self._outbox.extend
+        self.run_locked = lambda fn, *a: self._outbox.extend(fn(*a))
+        dl = self.state.get("download")
+        if isinstance(dl, dict) and dl.get("status") == "running":
+            dl["status"] = "interrupted"
+            self.log_event("download", result="interrupted", version_id=dl.get("version_id"))
+            self.current.write(self.state)
 
     # ---- basics
     def event(self, type_: str, **payload) -> dict:
@@ -231,8 +244,25 @@ class Head:
     # ---- tools
     def _call_tool(self, name: str, args: dict):
         """One tool call. Returns (result for the LLM, events, ends_turn)."""
-        if name in self.tools:
-            args = _tool_args(self.tools[name], args)
+        card = None
+        entry = self.tools.get(name)
+        if entry is not None:
+            args = _tool_args(entry, args)
+            if entry.get("background") and self.bg is not None:
+                self.log_event("tool", tool=name, result="error", error="download_busy")
+                return {"result": "error", "error": "download_busy"}, [], False
+            prep = entry.get("prepare")
+            if prep is not None:  # R2c-3c-2: candidate id -> numbers, card for the screen
+                try:
+                    p = prep(args)
+                except Exception as e:  # no message text (SPEC-GATE-006)
+                    p = {"error": type(e).__name__}
+                if not isinstance(p, dict) or "args" not in p:
+                    err = p.get("error") if isinstance(p, dict) else None
+                    err = err if SAFE_ERROR.fullmatch(str(err)) else "prepare_failed"
+                    self.log_event("tool", tool=name, result="error", error=err, phase="prepare")
+                    return {"result": "error", "error": err}, [], False
+                args, card = p["args"], p.get("card")
         d = self.gate.check(name, args)
         info = {"tool": name, "args_hash": d.args_hash, "verdict": d.verdict, "level": d.level,
                 "reason": d.reason, "attempt": self._attempt(name, d.args_hash)}
@@ -244,15 +274,17 @@ class Head:
             key, kind = ("reason", "cannot_do") if name == "cannot_do" else ("question", "confirm")
             return {"result": "ok"}, [self.say(text=str(args.get(key, "")), kind=kind)], True
         if d.verdict == "approve":
-            aid = self.approvals.add(d, args, steps=self.tools[name].get("steps") or [])
+            aid = self.approvals.add(d, args, steps=self.tools[name].get("steps") or [], card=card)
             self.log_event("tool", result="pending", error=None, approval_id=aid, **info)
             return ({"result": "pending_approval", "approval_id": aid},
                     [self._approval_event(self.approvals.pending[aid])], True)
         res, evs = self._execute(name, args, d.args_hash, info)
         return res, evs, False
 
-    def _execute(self, name: str, args: dict, h: str, info: dict) -> tuple:
+    def _execute(self, name: str, args: dict, h: str, info: dict, extra: dict | None = None) -> tuple:
         entry = self.tools[name]
+        if entry.get("background"):
+            return self._start_background(name, args, h, info, extra or {})
         try:
             if entry.get("gpu_job") and not self._release_llm():
                 res = {"result": "error", "error": "llm_unload_failed"}
@@ -294,11 +326,99 @@ class Head:
         self.log_event("llm_unload", model=self.model_name, ok=ok)
         return ok
 
+    # ---- background job (R2c-3c-2: download). One at a time.
+    def _start_background(self, name: str, args: dict, h: str, info: dict, extra: dict) -> tuple:
+        if self.bg is not None:
+            self.log_event("tool", result="error", error="download_busy", **info)
+            return {"result": "error", "error": "download_busy"}, []
+        entry = self.tools[name]
+        job = str(extra.get("approval_id") or "job")
+        cancel = threading.Event()
+        self.state["download"] = {"status": "running", "job": job, "version_id": args.get("version_id"),
+                                  "name": extra.get("name"), "size_bytes": args.get("size_bytes"),
+                                  "started_at": self.clock().isoformat(timespec="seconds")}
+        self.log_event("tool", result="started", error=None, **info)
+        self._save_state()
+
+        def progress(done, total):
+            self.emit([self.event("progress", job=job, tool=name, status="running",
+                                  done=done, total=total)])
+
+        def work():
+            try:
+                res = entry["run"](args, cancel=cancel, on_progress=progress)
+            except Exception as e:  # no message text (SPEC-GATE-006)
+                res = {"result": "error", "error": type(e).__name__}
+            self.run_locked(self._finish_background, name, h, info, job, res)
+
+        self.bg_cancel = cancel
+        self.bg = self.last_bg = threading.Thread(target=work, name="bg-" + name, daemon=True)
+        self.bg.start()
+        return ({"result": "started"},
+                [self.event("progress", job=job, tool=name, status="running",
+                            done=0, total=args.get("size_bytes"))])
+
+    def _finish_background(self, name: str, h: str, info: dict, job: str, res) -> list:
+        """Runs under the server lock. Cancel is not a failure (no block, no streak)."""
+        self.bg = None
+        self.bg_cancel = None
+        entry = self.tools[name]
+        if not isinstance(res, dict):
+            res = {"result": "error", "error": "bad_tool_result"}
+        ok = res.get("result") == "ok"
+        err = None if ok else str(res.get("error"))
+        if err is not None and not SAFE_ERROR.fullmatch(err):
+            err = "external_error"
+        cancelled = err == "fetch_cancelled"
+        status = "done" if ok else ("cancelled" if cancelled else "failed")
+        if ok:
+            self.gate.failures.record(name, h, True)
+            self.state["done_steps"] = (self.state["done_steps"]
+                                        + [{"tool": name, "args_hash": h}])[-DONE_STEPS_MAX:]
+        elif not cancelled:
+            self.gate.failures.record(name, h, False)
+            self.state["recent_failures"] = (self.state["recent_failures"]
+                                             + [{"tool": name, "args_hash": h, "error": err}])[-RECENT_FAILURES_MAX:]
+        dl = dict(self.state.get("download") or {})
+        dl.update({"status": status, "error": err, "bytes": res.get("bytes") if ok else None,
+                   "finished_at": self.clock().isoformat(timespec="seconds")})
+        if ok:
+            dl["file"] = res.get("file")
+        self.state["download"] = dl
+        self.log_event("tool", result=status, error=err, **info)
+        self.log_event("download", job=job, result=status, bytes=dl.get("bytes"),
+                       size_diff=res.get("size_diff") if ok else None)
+        self._save_state()
+        fn = entry.get("finish_line")
+        text = fn(status, dl) if fn else name + ": " + status
+        return [self.event("progress", job=job, tool=name, status=status,
+                           done=dl.get("bytes") or 0, total=dl.get("size_bytes")),
+                self.say(text=text, kind="tool_result")]
+
+    def cancel_background(self) -> list:
+        ev = self.bg_cancel
+        if ev is None:
+            return []
+        self.log_event("download", result="cancel_requested")
+        ev.set()
+        return []
+
+    def shutdown_background(self, timeout: float = 5.0) -> None:
+        t, ev = self.bg, self.bg_cancel
+        if ev is not None:
+            ev.set()
+        if t is not None:
+            t.join(timeout)
+
     # ---- approvals
     def _approval_event(self, rec: dict) -> dict:
-        return self.event("approval_request", id=rec["id"], tool=rec["tool"], args=rec["args"],
-                          level=rec["level"], escalated=rec["escalated"], steps=rec["steps"],
-                          expires=rec["expires"])
+        ev = self.event("approval_request", id=rec["id"], tool=rec["tool"], args=rec["args"],
+                        level=rec["level"], escalated=rec["escalated"], steps=rec["steps"],
+                        expires=rec["expires"])
+        if rec.get("card"):  # R2c-3c-2: name card. Outside text, for the screen only
+            ev["card"] = rec["card"]
+            ev["extended"] = bool(rec.get("extended"))
+        return ev
 
     def _approval_closed(self, rec: dict) -> list:
         self.log_event("approval", approval_id=rec["id"], tool=rec["tool"], result=rec["result"])
@@ -313,10 +433,34 @@ class Head:
             out.append(self._approval_event(rec))
         return out
 
-    def handle_approval(self, aid: str, approved: bool) -> list:
+    def handle_approval_extend(self, aid: str) -> list:
+        """R2c-3c-2: the user pressed the free-name button. Restart the L1 timeout once."""
         out = []
         for rec in self.approvals.expire():
             out += self._approval_closed(rec)
+        rec = self.approvals.extend(aid)
+        self.log_event("approval", approval_id=aid, result="extended" if rec else "extend_refused")
+        if rec is not None:
+            out.append(self._approval_event(rec))
+        return out
+
+    def handle_approval(self, aid: str, approved: bool, name=None) -> list:
+        out = []
+        for rec in self.approvals.expire():
+            out += self._approval_closed(rec)
+        extra = {"approval_id": aid}
+        peek = self.approvals.pending.get(aid)
+        if approved and peek is not None and peek.get("card"):
+            chosen = peek["card"].get("proposed")
+            if isinstance(name, str) and name and name != chosen:
+                check = (self.tools.get(peek["tool"]) or {}).get("name_check")
+                why, line, fixed = check(name[:200]) if check else ("bad_name", "bad name", None)
+                if why:  # stays pending, the card stays
+                    self.log_event("approval", approval_id=aid, tool=peek["tool"],
+                                   result="name_rejected", error=why)
+                    return out + [self.say(text=line, kind="confirm")]
+                chosen = fixed
+            extra["name"] = chosen
         rec = self.approvals.resolve(aid, bool(approved))
         if rec is None:
             self.log_event("approval", approval_id=aid, result="unknown")
@@ -333,7 +477,10 @@ class Head:
                 out.append(self.say(text=rec["tool"] + ": denied (" + d.reason + ")",
                                       kind="error"))
             else:
-                res, evs = self._execute(rec["tool"], rec["args"], d.args_hash, info)
+                res, evs = self._execute(rec["tool"], rec["args"], d.args_hash, info, extra)
+                start = self.tools[rec["tool"]].get("start_line")
+                if res.get("result") == "started" and start:  # 12-09: a fixed line before the job
+                    out.append(self.say(text=start, kind="tool_result"))
                 out += evs
                 out.append(self.say(text=rec["tool"] + ": " + str(res.get("result")),
                                       kind="tool_result"))

@@ -57,8 +57,92 @@ function send(obj) {
   else line("not connected", "error");
 }
 
+function addDownloadCard(e) {
+  // R2c-3c-2: the character proposes a file name. Outside text: textContent only.
+  const c = e.card;
+  const d = document.createElement("div");
+  d.className = "ap";
+  d.id = "ap-" + e.id;
+  const say = document.createElement("div");
+  say.textContent = String(c.line || "");
+  d.appendChild(say);
+  const meta = document.createElement("div");
+  meta.className = "sys";
+  meta.textContent = String(c.base) + " / " + String(c.size_gb) + " GB / " +
+    (c.commercial ? "商用可" : "商用不可") + " / " + (c.credit_required ? "クレジット表記が要る" : "クレジット不要") +
+    " / " + (c.modify_ok ? "改変可" : "改変不可");
+  d.appendChild(meta);
+  const ex = document.createElement("div");
+  ex.className = "sys expires";
+  if (e.expires) ex.textContent = "（" + e.expires + " まで）";
+  d.appendChild(ex);
+  const ask = document.createElement("div");
+  ask.hidden = true;
+  const askText = document.createElement("div");
+  askText.textContent = String(c.ask_line || "");
+  const input = document.createElement("input");
+  input.maxLength = 120;
+  input.value = String(c.proposed || "");
+  ask.appendChild(askText);
+  ask.appendChild(input);
+  d.appendChild(ask);
+  const ok = document.createElement("button");
+  ok.textContent = "承認";
+  ok.onclick = () => {
+    const msg = { type: "approval_response", id: e.id, approved: true };
+    if (!ask.hidden) msg.name = input.value.trim();
+    send(msg);
+  };
+  const ng = document.createElement("button");
+  ng.textContent = "拒否";
+  ng.onclick = () => send({ type: "approval_response", id: e.id, approved: false });
+  const free = document.createElement("button");
+  free.textContent = "任意";
+  free.onclick = () => {
+    ask.hidden = false;
+    free.disabled = true;
+    input.focus();
+    send({ type: "approval_extend", id: e.id });
+  };
+  if (e.extended) { ask.hidden = false; free.disabled = true; }
+  for (const b of [ok, ng, free]) d.appendChild(b);
+  document.getElementById("approvals").appendChild(d);
+}
+
+function showProgress(e) {
+  // R2c-3c-2: download progress with a stop button while running
+  const id = "pg-" + String(e.job);
+  let d = document.getElementById(id);
+  if (!d) {
+    d = document.createElement("div");
+    d.className = "line sys";
+    d.id = id;
+    d.appendChild(document.createElement("span"));
+    const b = document.createElement("button");
+    b.textContent = "中止";
+    b.onclick = () => send({ type: "download_cancel", job: String(e.job) });
+    d.appendChild(b);
+    logEl.appendChild(d);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  const done = Number(e.done) || 0;
+  const total = Number(e.total) || 0;
+  const pct = total > 0 ? Math.min(100, Math.floor(done * 100 / total)) : 0;
+  const gb = (x) => (x / 1073741824).toFixed(1);
+  const labels = { running: "ダウンロード中", done: "ダウンロード完了", failed: "ダウンロード失敗", cancelled: "ダウンロード中止" };
+  const label = Object.prototype.hasOwnProperty.call(labels, e.status) ? labels[e.status] : "ダウンロード";
+  d.firstChild.textContent = label + " " + pct + "% (" + gb(done) + " / " + gb(total) + " GB) ";
+  if (e.status !== "running") { const b = d.querySelector("button"); if (b) b.remove(); }
+}
+
 function addApproval(e) {
-  if (document.getElementById("ap-" + e.id)) return;
+  const old = document.getElementById("ap-" + e.id);
+  if (old) {
+    const ex = old.querySelector(".expires");
+    if (ex && e.expires) ex.textContent = "（" + e.expires + " まで）";
+    return;
+  }
+  if (e.card && e.card.kind === "model_download") { addDownloadCard(e); return; }
   const d = document.createElement("div");
   d.className = "ap";
   d.id = "ap-" + e.id;
@@ -214,6 +298,7 @@ function handle(e) {
     for (const k of ["model", "busy", "thinking"]) if (k in e) st[k] = e[k];
     showStatus();
   } else if (e.type === "approval_request") addApproval(e);
+  else if (e.type === "progress") showProgress(e);
   else if (e.type === "screen" && e.kind === "model_cards") addCards(e);
   else if (e.type === "screen" && e.kind === "image") addImage(e);
   else if (e.type === "approval_closed") {

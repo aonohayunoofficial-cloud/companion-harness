@@ -277,3 +277,15 @@
 - テスト 230 本（+21）。本物の通信はしない
 - 決定（12-09）承認カードの名前: キャラが提案する形。「もともと〇〇って名前なんだけど、△△のほうが私はいいと思うなぁ。どう思う？」に、ボタン「承認」「拒否」「任意」を付ける。台詞は頭が決まった文で組み立てる（〇〇は外から来た文章なので LLM に渡さず、textContent で表示する。△△は propose_name が作る）。「任意」を押すと、カードに入力欄と「もっといい名前ありそう？おしえて！」を出す。入れた名前は name_ok で確かめ、だめなら理由を決まった文で返す。会話の欄からは受け付けない。「任意」を押したら承認のタイムアウトを 1 回だけ測り直す。LLM が名前を知るのは承認のあとだけ
 - 次: R2c-3c-2（comfy_download_model、承認カード、裏で動かす仕組み、進み具合を画面へ）
+
+## 2026-12-09 R2c-3c-2 ダウンロードの承認カードと裏で動かす仕組み
+
+- 済: comfy_download_model（L1、writes=QUARANTINE、external、dest_dir は頭が B:\quarantine に固定）。LLM が渡すのは candidate_id（C1〜）だけ。頭は門の前に prepare で候補番号を version_id・URL・sha256・大きさに置き換える（失敗の記録が「C1」ではなく版ごとになる。次の検索の C1 が巻き添えで止まらない）。新しく検索したら前の番号は unknown_candidate
+- 済: 承認カード（12-09 決定の形）。台詞「もともと「〇〇」って名前なんだけど、「△△」のほうが私はいいと思うなぁ。どう思う？」は頭が決まった文で作る。〇〇は外の文章なので画面に textContent でだけ出し、LLM・履歴・ログには入れない（テストで確認）。ボタンは「承認」「拒否」「任意」。「任意」で入力欄と「もっといい名前ありそう？おしえて！」を出し、L1 のタイムアウトを 1 回だけ測り直す。入れた名前は英小文字にそろえ .safetensors を補ってから name_ok と checkpoints の重複を確かめる。だめなら決まった文で理由を返し、承認待ちのまま残す
+- 済: 承認後は別スレッドでダウンロードし、通信中は server の鍵を持たない（会話も承認もできる）。同時に 1 件だけ（2 件目は download_busy）。進み具合は progress イベント（最大 1 秒に 1 回）。中止ボタンで cancel を立てる。中止は失敗として記録しない（門で止まらない）。Ctrl+C では cancel を立てて最大 5 秒待つ。再起動時に current.json の download が running なら interrupted にする
+- 済: 承認したら、まず決まった台詞「必要なものそろえてくるね！ダウンロード始めるよ。」を出し、そのあと進み具合と「comfy_download_model: started」を出す（始められたときだけ）。終わったら「ダウンロードできたよ！…検査してから使えるようにするね。」／中止／失敗（理由語）の台詞
+- current.json の download: status（running / done / failed / cancelled / interrupted）、job、version_id、承認された名前、size_bytes、bytes、file（quarantine 内の名前）、error、開始・終了時刻。名前はユーザーが承認したものなので LLM に見えてよい（3 つの壁の 1 つ目）
+- 区切り（12-09）: 3c-2 は quarantine に置くまで。検査・checkpoints への格納・inventory.json は 3c-3。本物のダウンロード（約 6.5GB）は 3c-3 でまとめて 1 回だけ確かめる
+- イベント表への追加（SPEC §11。v2.1 本体は次の版で直す）: approval_extend（体→頭、id）、download_cancel（体→頭、job）、progress（頭→体、job・tool・status・done・total）、approval_request の card（kind・original・proposed・base・size_gb・権利の印 3 つ・line・ask_line）と extended、approval_response の name（任意）。R2c-3a からある screen（頭→体、kind=model_cards / image）も表に足す
+- テスト 246 本（+16）。本物の通信はしない
+- 次: R2c-3c-3（model_verify と sha256 の照合、model_install で checkpoints へ、inventory.json に記録、本番で 1 つ落として一覧に出て描けるまで確かめる）

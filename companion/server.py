@@ -128,6 +128,8 @@ class Hub:
         self.clients_lock = threading.Lock()
         self._stop = threading.Event()
         self._ticker = None
+        head.emit = self.broadcast  # R2c-3c-2: background job events
+        head.run_locked = lambda fn, *a: self.broadcast(self._call(fn, *a))
 
     def add(self, c) -> None:
         with self.clients_lock:
@@ -187,8 +189,13 @@ class Hub:
             evs = self._call(self.head.handle_user_message, s)
             self.broadcast(evs + [self.head.event("state", thinking=False)])
         elif t == "approval_response":
-            self.broadcast(self._call(self.head.handle_approval,
-                                      str(msg.get("id", "")), msg.get("approved") is True))
+            name = msg.get("name")
+            self.broadcast(self._call(self.head.handle_approval, str(msg.get("id", "")),
+                                      msg.get("approved") is True, name if isinstance(name, str) else None))
+        elif t == "approval_extend":
+            self.broadcast(self._call(self.head.handle_approval_extend, str(msg.get("id", ""))))
+        elif t == "download_cancel":
+            self.broadcast(self._call(self.head.cancel_background))
         else:
             self.broadcast([self.head.event("say", text="(unknown event type)", kind="error")])
 
@@ -215,6 +222,9 @@ class Hub:
         self._stop.set()
         if self._ticker:
             self._ticker.join(2)
+        fn = getattr(self.head, "shutdown_background", None)
+        if fn is not None:
+            fn(5.0)
 
 
 class Handler(BaseHTTPRequestHandler):
