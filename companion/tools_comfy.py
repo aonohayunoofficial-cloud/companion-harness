@@ -10,6 +10,7 @@ comfy_search_models L0  searches Civitai through net_fetch. The LLM gets our wor
 import json
 import re
 import secrets
+import shutil
 import threading
 import time
 from datetime import datetime
@@ -19,6 +20,7 @@ from urllib.parse import quote, urlencode, urlsplit
 import comfy_client as cc
 import model_download as md
 import model_install as mi
+import model_verify as mv
 import model_search as ms
 import net_fetch as nf
 
@@ -315,11 +317,12 @@ class DownloadTool:
     prepare(): candidate id -> numbers and the fixed URL from the last search, plus the name card.
     run(): streams the file into B:\\quarantine\\ (the head runs it in a background thread)."""
 
-    def __init__(self, cfg, search, download=None):
+    def __init__(self, cfg, search, download=None, verify=None):
         c = cfg.get("comfy") or {}
         self.ck_dir = c.get("checkpoints_dir")
         self.search = search
         self.download = download or md.download
+        self.verify = verify or mv.check_safetensors
 
     def _exists(self, name):
         try:
@@ -347,7 +350,7 @@ class DownloadTool:
         card = {"kind": "model_download", "original": info["name"], "proposed": proposed,
                 "base": info["base"], "size_gb": info["size_gb"], "commercial": info["commercial"],
                 "credit_required": info["credit_required"], "modify_ok": info["modify_ok"],
-                "line": "もともと「%s」って名前なんだけど、「%s」のほうが私はいいと思うなぁ。どう思う？"
+                "line": "もともと「%s」って名前なんだけど、「%s」のほうが私はいいと思うなぁ。どう思う？落とし終わったら、入れる前にもう一度聞くね。"
                         % (info["name"], proposed),
                 "ask_line": "もっといい名前ありそう？おしえて！"}
         return {"args": new, "card": card}
@@ -370,24 +373,102 @@ class DownloadTool:
                               args.get("size_bytes"), cancel=cancel, on_progress=on_progress)
         except md.DownloadError as e:
             return {"result": "error", "error": e.reason}
-        return {"result": "ok", "file": qname, "bytes": r["bytes"], "size_diff": r["size_diff"]}
+        try:  # R2c-3c-3: header check right after the sha256 matched
+            v = self.verify(r["path"])
+        except mv.VerifyError as e:
+            return {"result": "error", "error": "verify_" + e.reason}
+        except OSError:
+            return {"result": "error", "error": "verify_io"}
+        return {"result": "ok", "file": qname, "bytes": r["bytes"], "size_diff": r["size_diff"],
+                "verify": {"tensors": v["tensors"], "dtypes": v["dtypes"]}}
 
     @staticmethod
     def finish_line(status, dl):
-        if status == "done":
+        if status == "downloaded":
             gb = (dl.get("bytes") or 0) / 1024 ** 3
-            return ("ダウンロードできたよ！（%.1f GB）いまは隔離フォルダーにあるから、"
-                    "検査してから使えるようにするね。" % gb)
+            return "ダウンロードできたよ！（%.1f GB）ファイルの検査も通ったよ。" % gb
         if status == "cancelled":
             return "ダウンロードは止めたよ。途中のファイルは消しておいた。"
         return "ダウンロードに失敗しちゃった…（%s）" % (dl.get("error") or "unknown")
 
 
-def make_tools(cfg, fetch=None, client=None, download=None):
+INSTALL_START_LINE = "checkpoints に入れてくるね！ちょっと時間がかかるよ。"  # 12-09
+HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+class InstallTool:
+    """comfy_install_model (R2c-3c-3, 12-09 plan 2: a second approval before checkpoints). L1.
+    No arguments from the LLM. The target is fixed: the last download in current.json whose
+    status is downloaded (sha256 matched and header checked)."""
+
+    def __init__(self, cfg, install=None, disk_usage=None):
+        self.install = install or mi.install
+        self.disk_usage = disk_usage or shutil.disk_usage
+
+    def prepare(self, args, state):
+        dl = state.get("download") if isinstance(state, dict) else None
+        if not isinstance(dl, dict) or dl.get("status") not in ("downloaded", "install_failed"):
+            return {"error": "nothing_to_install"}
+        name, vid, sha, n = dl.get("name"), dl.get("version_id"), dl.get("sha256"), dl.get("bytes")
+        ver = dl.get("verify") if isinstance(dl.get("verify"), dict) else {}
+        meta = dl.get("meta") if isinstance(dl.get("meta"), dict) else {}
+        try:
+            qname = md.quarantine_name(vid)
+        except md.DownloadError:
+            return {"error": "bad_download_state"}
+        if (not mi.name_ok(name) or dl.get("file") != qname or not isinstance(sha, str)
+                or not HEX64.fullmatch(sha) or type(n) is not int or n <= 0):
+            return {"error": "bad_download_state"}
+        src_dir, ck = args.get("src_dir"), args.get("dest_dir")
+        if not isinstance(src_dir, str) or not isinstance(ck, str) or not src_dir or not ck:
+            return {"error": "no_dir"}
+        try:
+            if os.path.lexists(os.path.join(ck, name)):
+                return {"error": "already_installed"}
+            du = self.disk_usage(ck)
+            pct = round((du.used + n) * 100.0 / du.total, 1)
+        except (OSError, ValueError, ZeroDivisionError):
+            return {"error": "no_dir"}
+        dtypes = ver.get("dtypes") if isinstance(ver.get("dtypes"), dict) else {}
+        base = meta.get("base")
+        new = {"src": os.path.join(src_dir, qname), "dest_dir": ck, "name": name,
+               "sha256": sha, "size_bytes": n, "version_id": vid}
+        card = {"kind": "model_install", "proposed": name, "size_gb": round(n / 1024 ** 3, 1),
+                "sha256_ok": True,
+                "tensors": ver.get("tensors") if type(ver.get("tensors")) is int else None,
+                "dtypes": {k: v for k, v in dtypes.items() if k in mv.DTYPE_SIZE and type(v) is int},
+                "base": base if base in ms.SDXL_FAMILY else "other",
+                "commercial": meta.get("commercial") is True,
+                "credit_required": meta.get("credit_required") is not False,
+                "modify_ok": meta.get("modify_ok") is True,
+                "disk_after_pct": pct,
+                "line": "検査も通ったよ！「%s」を checkpoints に入れていい？" % name}
+        return {"args": new, "card": card}
+
+    def run(self, args, cancel=None, on_progress=None):
+        try:
+            r = self.install(args.get("src"), args.get("dest_dir"), args.get("name"),
+                             args.get("sha256"), args.get("size_bytes"))
+        except mi.InstallError as e:
+            return {"result": "error", "error": "install_" + e.reason}
+        return {"result": "ok", "path": r["path"], "bytes": r["bytes"], "warn": bool(r.get("warn"))}
+
+    @staticmethod
+    def finish_line(status, dl):
+        if status == "installed":
+            s = "使えるようになったよ！「%s」で描けるよ。" % dl.get("name")
+            if dl.get("inventory") != "ok":
+                s += "（記録の書き込みは失敗: %s）" % dl.get("inventory")
+            return s
+        return "checkpoints に入れられなかった…（%s）" % (dl.get("install_error") or "unknown")
+
+
+def make_tools(cfg, fetch=None, client=None, download=None, verify=None, install=None):
     c = cfg.get("comfy") or {}
     search = SearchTool(cfg, fetch)
     gen = GenerateTool(cfg, client=client)
-    dl = DownloadTool(cfg, search, download)
+    dl = DownloadTool(cfg, search, download, verify)
+    inst = InstallTool(cfg, install)
     tools = {
         "comfy_list_models": {
             "decl": {"name": "comfy_list_models", "level": "L0", "writes": [], "external": False,
@@ -447,6 +528,23 @@ def make_tools(cfg, fetch=None, client=None, download=None):
             "start_line": START_LINE,
             "background": True,
             "run": dl.run,
+        },
+        "comfy_install_model": {
+            "decl": {"name": "comfy_install_model", "level": "L1", "writes": ["MODELS_COMFYUI"],
+                     "external": False, "path_args": {"src": "read", "dest_dir": "write"}},
+            "description": ("Put the last downloaded and checked model into the checkpoints folder so it can be used. "
+                            "No arguments. The user approves it on a card on the screen. "
+                            "Use it when the user asks to install a model that was downloaded but not installed yet."),
+            "parameters": {"type": "object", "properties": {}, "required": []},
+            "fixed_args": {"src_dir": c.get("quarantine_dir"), "dest_dir": c.get("checkpoints_dir")},
+            "prepare": inst.prepare,
+            "prepare_state": True,
+            "single_pending": True,
+            "stage": "install",
+            "start_line": INSTALL_START_LINE,
+            "finish_line": inst.finish_line,
+            "background": True,
+            "run": inst.run,
         },
     }
     enabled = cfg.get("tools")

@@ -6,6 +6,8 @@ paths:
   state_dir: 'A:\state'
   logs_dir: 'A:\logs'
   memory_dir: 'A:\memory'
+  inventory: 'A:\inventory.json'   # R2c-3c-3: written by the head only (D5)
+  backup_dir: 'B:\backup'          # original inventory.json is copied here before the first change
   project: null            # name of memory\projects\<name>.md (none yet)
 paths_table: 'config\paths.yaml'
 system_prompt_file: 'prompts\system.md'
@@ -17,7 +19,7 @@ llm:
   timeout_s: 300
 
 # R2c-3a: tools the LLM can call (besides confirm_with_user / cannot_do)
-tools: [comfy_list_models, comfy_search_models, comfy_generate, comfy_download_model]
+tools: [comfy_list_models, comfy_search_models, comfy_generate, comfy_download_model, comfy_install_model]
 comfy:
   checkpoints_dir: 'A:\ComfyUI\ComfyUI\models\checkpoints'
   search_limit: 3            # candidates shown at once

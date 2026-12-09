@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import threading
 import time
 from datetime import datetime
@@ -19,6 +20,8 @@ from gate import FailureBook, Gate, PathTable
 from llm import load_llm
 from store import Approvals, CurrentState, JsonlLog, atomic_write_json, now_local, read_json
 from turn import build_messages, strip_thinking
+import inventory
+from model_install import name_ok as _name_ok
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCHEMA = "head/1"
@@ -66,6 +69,21 @@ def _args(raw) -> dict:
 
 
 SAFE_ERROR = re.compile(r"[A-Za-z_]{1,40}")
+
+
+def _remove_own_part(path: str) -> bool:
+    """R2c-3c-3: remove a .part file the head made itself. Not a link, not a folder."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    if not stat.S_ISREG(st.st_mode) or getattr(st, "st_file_attributes", 0) & 0x400:
+        return False
+    try:
+        os.remove(path)
+        return True
+    except OSError:
+        return False
 
 
 def _tool_args(entry: dict, args: dict) -> dict:
@@ -119,11 +137,7 @@ class Head:
         self._outbox = []
         self.emit = self._outbox.extend
         self.run_locked = lambda fn, *a: self._outbox.extend(fn(*a))
-        dl = self.state.get("download")
-        if isinstance(dl, dict) and dl.get("status") == "running":
-            dl["status"] = "interrupted"
-            self.log_event("download", result="interrupted", version_id=dl.get("version_id"))
-            self.current.write(self.state)
+        self._recover_download()
 
     # ---- basics
     def event(self, type_: str, **payload) -> dict:
@@ -251,10 +265,13 @@ class Head:
             if entry.get("background") and self.bg is not None:
                 self.log_event("tool", tool=name, result="error", error="download_busy")
                 return {"result": "error", "error": "download_busy"}, [], False
+            if entry.get("single_pending") and any(r["tool"] == name for r in self.approvals.pending.values()):
+                self.log_event("tool", tool=name, result="error", error="already_pending")
+                return {"result": "error", "error": "already_pending"}, [], False
             prep = entry.get("prepare")
             if prep is not None:  # R2c-3c-2: candidate id -> numbers, card for the screen
                 try:
-                    p = prep(args)
+                    p = prep(args, self.state) if entry.get("prepare_state") else prep(args)
                 except Exception as e:  # no message text (SPEC-GATE-006)
                     p = {"error": type(e).__name__}
                 if not isinstance(p, dict) or "args" not in p:
@@ -334,9 +351,17 @@ class Head:
         entry = self.tools[name]
         job = str(extra.get("approval_id") or "job")
         cancel = threading.Event()
-        self.state["download"] = {"status": "running", "job": job, "version_id": args.get("version_id"),
-                                  "name": extra.get("name"), "size_bytes": args.get("size_bytes"),
-                                  "started_at": self.clock().isoformat(timespec="seconds")}
+        now = self.clock().isoformat(timespec="seconds")
+        if entry.get("stage") == "install":  # R2c-3c-3: same record, next stage
+            rec = dict(self.state.get("download") or {})
+            rec.update({"status": "installing", "install_job": job, "install_started_at": now,
+                        "install_error": None})
+            self.state["download"] = rec
+        else:
+            self.state["download"] = {"status": "running", "job": job, "version_id": args.get("version_id"),
+                                      "name": extra.get("name"), "size_bytes": args.get("size_bytes"),
+                                      "sha256": args.get("sha256"), "meta": extra.get("meta"),
+                                      "started_at": now}
         self.log_event("tool", result="started", error=None, **info)
         self._save_state()
 
@@ -370,7 +395,11 @@ class Head:
         if err is not None and not SAFE_ERROR.fullmatch(err):
             err = "external_error"
         cancelled = err == "fetch_cancelled"
-        status = "done" if ok else ("cancelled" if cancelled else "failed")
+        stage = entry.get("stage") or "download"
+        if stage == "install":
+            status = "installed" if ok else "install_failed"
+        else:
+            status = "downloaded" if ok else ("cancelled" if cancelled else "failed")
         if ok:
             self.gate.failures.record(name, h, True)
             self.state["done_steps"] = (self.state["done_steps"]
@@ -380,10 +409,18 @@ class Head:
             self.state["recent_failures"] = (self.state["recent_failures"]
                                              + [{"tool": name, "args_hash": h, "error": err}])[-RECENT_FAILURES_MAX:]
         dl = dict(self.state.get("download") or {})
-        dl.update({"status": status, "error": err, "bytes": res.get("bytes") if ok else None,
-                   "finished_at": self.clock().isoformat(timespec="seconds")})
-        if ok:
-            dl["file"] = res.get("file")
+        now = self.clock().isoformat(timespec="seconds")
+        if stage == "install":
+            dl.update({"status": status, "install_error": err, "install_finished_at": now})
+            if ok:
+                dl["path"] = res.get("path")
+                dl["inventory"] = self._inventory_add(dl) or "ok"
+        else:
+            dl.update({"status": status, "error": err, "bytes": res.get("bytes") if ok else None,
+                       "finished_at": now})
+            if ok:
+                dl["file"] = res.get("file")
+                dl["verify"] = res.get("verify")
         self.state["download"] = dl
         self.log_event("tool", result=status, error=err, **info)
         self.log_event("download", job=job, result=status, bytes=dl.get("bytes"),
@@ -391,9 +428,77 @@ class Head:
         self._save_state()
         fn = entry.get("finish_line")
         text = fn(status, dl) if fn else name + ": " + status
-        return [self.event("progress", job=job, tool=name, status=status,
-                           done=dl.get("bytes") or 0, total=dl.get("size_bytes")),
-                self.say(text=text, kind="tool_result")]
+        out = [self.event("progress", job=job, tool=name, status=status,
+                          done=dl.get("bytes") or 0, total=dl.get("size_bytes")),
+               self.say(text=text, kind="tool_result")]
+        if ok and stage == "download":
+            out += self._offer_install()
+        return out
+
+    def _offer_install(self) -> list:
+        """R2c-3c-3 (12-09 plan 2): after download + check, the head itself asks for the second approval."""
+        name = "comfy_install_model"
+        entry = self.tools.get(name)
+        if entry is None or any(r["tool"] == name for r in self.approvals.pending.values()):
+            return []
+        try:
+            p = entry["prepare"](_tool_args(entry, {}), self.state)
+        except Exception as e:  # no message text (SPEC-GATE-006)
+            p = {"error": type(e).__name__}
+        if not isinstance(p, dict) or "args" not in p:
+            err = p.get("error") if isinstance(p, dict) else None
+            err = err if SAFE_ERROR.fullmatch(str(err)) else "prepare_failed"
+            self.log_event("tool", tool=name, result="error", error=err, phase="offer")
+            return [self.say(text=name + ": " + err, kind="error")]
+        d = self.gate.check(name, p["args"], origin="head")
+        if d.verdict != "approve":
+            self.log_event("tool", tool=name, result="denied", error=d.reason, phase="offer")
+            return [self.say(text=name + ": denied (" + d.reason + ")", kind="error")]
+        aid = self.approvals.add(d, p["args"], steps=[], card=p.get("card"))
+        self.log_event("tool", tool=name, result="pending", error=None, approval_id=aid,
+                       args_hash=d.args_hash, level=d.level, phase="offer")
+        return [self._approval_event(self.approvals.pending[aid])]
+
+    def _inventory_add(self, dl: dict):
+        """R2c-3c-3: one record in inventory.json (head only). None or a reason word."""
+        p = self.cfg.get("paths") or {}
+        path = p.get("inventory")
+        if not path:
+            return "no_inventory"
+        now = self.clock()
+        try:
+            n = inventory.append(path, inventory.model_entry(dl, dl.get("path"), now.strftime("%Y-%m-%d")),
+                                 p.get("backup_dir"), now.strftime("%Y%m%d-%H%M"))
+        except inventory.InventoryError as e:
+            self.log_event("inventory", result="error", error=e.reason)
+            return e.reason
+        self.log_event("inventory", result="ok", records=n)
+        return None
+
+    def _recover_download(self) -> None:
+        """A job cut by a restart. Only the head's own .part names are removed."""
+        dl = self.state.get("download")
+        if not isinstance(dl, dict):
+            return
+        c = self.cfg.get("comfy") or {}
+        st = dl.get("status")
+        if st == "running":
+            dl["status"] = "interrupted"
+            vid = dl.get("version_id")
+            removed = False
+            if c.get("quarantine_dir") and type(vid) is int and vid > 0:
+                removed = _remove_own_part(os.path.join(c["quarantine_dir"], ".civitai_%d.safetensors.part" % vid))
+            self.log_event("download", result="interrupted", version_id=vid, part_removed=removed)
+        elif st == "installing":
+            dl["status"] = "downloaded"
+            name = dl.get("name")
+            removed = False
+            if c.get("checkpoints_dir") and _name_ok(name):
+                removed = _remove_own_part(os.path.join(c["checkpoints_dir"], "." + name + ".part"))
+            self.log_event("download", result="install_interrupted", part_removed=removed)
+        else:
+            return
+        self.current.write(self.state)
 
     def cancel_background(self) -> list:
         ev = self.bg_cancel
@@ -461,6 +566,7 @@ class Head:
                     return out + [self.say(text=line, kind="confirm")]
                 chosen = fixed
             extra["name"] = chosen
+            extra["meta"] = {k: peek["card"].get(k) for k in ("base", "commercial", "credit_required", "modify_ok")}
         rec = self.approvals.resolve(aid, bool(approved))
         if rec is None:
             self.log_event("approval", approval_id=aid, result="unknown")

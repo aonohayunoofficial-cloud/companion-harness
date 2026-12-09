@@ -27,6 +27,10 @@ Q = "B:\\quarantine"
 URL = "https://civitai.com/api/download/models/11"
 
 
+def fake_verify(path):
+    return {"tensors": 1, "dtypes": {"F16": 1}, "header_bytes": 10, "data_bytes": 2}
+
+
 def item(vid=11):
     return {"id": 1, "name": TRAP, "description": TRAP, "type": "Checkpoint", "nsfwLevel": 1,
             "availability": "Public", "allowNoCredit": True, "allowCommercialUse": ["Image"],
@@ -122,7 +126,7 @@ class Base(unittest.TestCase):
     def head(self, dl=None):
         if dl is not None:
             self.dl = dl
-        tools = tc.make_tools(self.cfg, fetch=fake_fetch([item()]), download=self.dl)
+        tools = tc.make_tools(self.cfg, fetch=fake_fetch([item()]), download=self.dl, verify=fake_verify)
         self.llm = MockLLM([])
         self.h = Head(self.cfg, self.llm, "mock", tools, self.clock)
         return self.h
@@ -175,11 +179,11 @@ class TestHeadDownload(Base):
         self.assertFalse(h.last_bg.is_alive())
         self.assertIsNone(h.bg)
         out = h._outbox
-        self.assertEqual([e.get("status") for e in out if e["type"] == "progress"], ["running", "running", "done"])
+        self.assertEqual([e.get("status") for e in out if e["type"] == "progress"], ["running", "running", "downloaded"])
         self.assertEqual(out[-1]["type"], "say")
         cur = self.state("current.json")["download"]
         self.assertEqual((cur["status"], cur["name"], cur["file"]),
-                         ("done", req["card"]["proposed"], "civitai_11.safetensors"))
+                         ("downloaded", req["card"]["proposed"], "civitai_11.safetensors"))
         self.assertEqual(self.dl.calls[0], (URL, Q, "civitai_11.safetensors", SHA, 1048576))
         self.assertNotIn("zztrapzz", self.log_text().lower())
 
@@ -255,7 +259,8 @@ class TestDownloadTool(unittest.TestCase):
         self.search = tc.SearchTool({"comfy": {}}, fake_fetch([item()]))
         self.dl = FakeDownload()
         self.dl.release()
-        self.tool = tc.DownloadTool({"comfy": {"checkpoints_dir": self.tmp}}, self.search, self.dl)
+        self.tool = tc.DownloadTool({"comfy": {"checkpoints_dir": self.tmp}}, self.search, self.dl,
+                                    verify=fake_verify)
 
     def tearDown(self):
         shutil.rmtree(self.tmp)
@@ -290,7 +295,8 @@ class TestDownloadTool(unittest.TestCase):
     def test_run_maps_errors(self):
         a = {"version_id": 11, "url": URL, "sha256": SHA, "size_bytes": 10, "dest_dir": Q}
         self.assertEqual(self.tool.run(a), {"result": "ok", "file": "civitai_11.safetensors",
-                                            "bytes": 10, "size_diff": 0})
+                                            "bytes": 10, "size_diff": 0,
+                                            "verify": {"tensors": 1, "dtypes": {"F16": 1}}})
         self.assertEqual(self.dl.calls[-1], (URL, Q, "civitai_11.safetensors", SHA, 10))
         bad = FakeDownload(error="fetch_too_slow")
         bad.release()

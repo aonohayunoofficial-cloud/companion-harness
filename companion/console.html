@@ -129,10 +129,43 @@ function showProgress(e) {
   const total = Number(e.total) || 0;
   const pct = total > 0 ? Math.min(100, Math.floor(done * 100 / total)) : 0;
   const gb = (x) => (x / 1073741824).toFixed(1);
-  const labels = { running: "ダウンロード中", done: "ダウンロード完了", failed: "ダウンロード失敗", cancelled: "ダウンロード中止" };
+  const inst = e.tool === "comfy_install_model";
+  const labels = inst ? { running: "格納中", installed: "格納完了", install_failed: "格納失敗" }
+    : { running: "ダウンロード中", downloaded: "ダウンロード・検査完了", failed: "ダウンロード失敗", cancelled: "ダウンロード中止" };
   const label = Object.prototype.hasOwnProperty.call(labels, e.status) ? labels[e.status] : "ダウンロード";
   d.firstChild.textContent = label + " " + pct + "% (" + gb(done) + " / " + gb(total) + " GB) ";
-  if (e.status !== "running") { const b = d.querySelector("button"); if (b) b.remove(); }
+  if (e.status !== "running" || inst) { const b = d.querySelector("button"); if (b) b.remove(); }
+}
+
+function addInstallCard(e) {
+  // R2c-3c-3: second approval before checkpoints (12-09 plan 2). textContent only.
+  const c = e.card;
+  const d = document.createElement("div");
+  d.className = "ap";
+  d.id = "ap-" + e.id;
+  const say = document.createElement("div");
+  say.textContent = String(c.line || "");
+  d.appendChild(say);
+  const dt = (c.dtypes && typeof c.dtypes === "object")
+    ? Object.keys(c.dtypes).map((k) => k + "×" + String(c.dtypes[k])).join(" ") : "";
+  const meta = document.createElement("div");
+  meta.className = "sys";
+  meta.textContent = String(c.size_gb) + " GB / sha256 一致 / データ " + String(c.tensors) + " 個 (" + dt + ") / " +
+    String(c.base) + " / " + (c.commercial ? "商用可" : "商用不可") + " / " +
+    (c.credit_required ? "クレジット表記が要る" : "クレジット不要") + " / " + (c.modify_ok ? "改変可" : "改変不可") +
+    " / 入れたあとの使用率 " + String(c.disk_after_pct) + "%";
+  d.appendChild(meta);
+  const ex = document.createElement("div");
+  ex.className = "sys expires";
+  if (e.expires) ex.textContent = "（" + e.expires + " まで）";
+  d.appendChild(ex);
+  for (const [label, ok] of [["承認", true], ["拒否", false]]) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => send({ type: "approval_response", id: e.id, approved: ok });
+    d.appendChild(b);
+  }
+  document.getElementById("approvals").appendChild(d);
 }
 
 function addApproval(e) {
@@ -143,6 +176,7 @@ function addApproval(e) {
     return;
   }
   if (e.card && e.card.kind === "model_download") { addDownloadCard(e); return; }
+  if (e.card && e.card.kind === "model_install") { addInstallCard(e); return; }
   const d = document.createElement("div");
   d.className = "ap";
   d.id = "ap-" + e.id;

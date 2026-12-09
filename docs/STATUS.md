@@ -289,3 +289,16 @@
 - イベント表への追加（SPEC §11。v2.1 本体は次の版で直す）: approval_extend（体→頭、id）、download_cancel（体→頭、job）、progress（頭→体、job・tool・status・done・total）、approval_request の card（kind・original・proposed・base・size_gb・権利の印 3 つ・line・ask_line）と extended、approval_response の name（任意）。R2c-3a からある screen（頭→体、kind=model_cards / image）も表に足す
 - テスト 246 本（+16）。本物の通信はしない
 - 次: R2c-3c-3（model_verify と sha256 の照合、model_install で checkpoints へ、inventory.json に記録、本番で 1 つ落として一覧に出て描けるまで確かめる）
+
+## 2026-12-09 R2c-3c-3 検査・2回目の承認・格納・inventory.json（コード。本番確認は次）
+
+- 決定（12-09）案2: checkpoints に入れる前に、ダウンロードとは別にもう一度承認してもらう（安全を優先）。1回目のカードの台詞に「落とし終わったら、入れる前にもう一度聞くね。」を足した
+- 済: ダウンロードで sha256 が一致したら、同じ裏のスレッドで model_verify.check_safetensors を通す。だめなら verify_<理由> で失敗（その版は門で止まる。ファイルは quarantine に残す）
+- 済: 検査が通ったら頭が自分で 2 回目のカードを出す（origin=head で門を通す）。台詞「検査も通ったよ！「△△」を checkpoints に入れていい？」。カードには大きさ・sha256 一致・データの数と型（一覧にある型名だけ）・権利の印・入れたあとの使用率。ボタンは承認と拒否だけ
+- 済: comfy_install_model（L1、writes=MODELS_COMFYUI、path_args src=read / dest_dir=write、LLM からの引数なし）。対象は current.json の download（status が downloaded か install_failed）に固定。src・dest・名前・sha256・バイト数は頭が組み立てる。承認後は実行直前に門で再判定し、裏で model_install.install（コピー＋sha256＋ヘッダー＋rename＋最後の再確認）。台詞は開始「checkpoints に入れてくるね！ちょっと時間がかかるよ。」、完了「使えるようになったよ！「△△」で描けるよ。」。格納中は中止できない。同じ 2 回目のカードは二重に出さない（already_pending）
+- download の status: running → downloaded（検査済み、2 回目の承認待ち）→ installing → installed / install_failed。ほかに failed / cancelled / interrupted。2 回目を拒否・時間切れにすると downloaded のまま残り、「さっきのモデル入れて」でカードがもう一度出る
+- 済: inventory.py。格納できたら A:\inventory.json に 1 件足す（頭だけが書く）。初回は元のファイル（1 つのオブジェクト）を B:\backup\<yyyyMMdd-HHmm>\inventory.json に控え、sha256 の一致を確かめてから [元の 1 件, 新しい 1 件] の配列にする（12-09 案X）。壊れた JSON は上書きしない。中身は数字と頭の語だけ（外のモデル名は書かない）: date, type=model, item（承認された名前）, source=civitai:<版番号>, hash, size_bytes, note, base, 権利の印 3 つ, path
+- 済: 再起動したとき、running は interrupted にして quarantine の .civitai_<版>.safetensors.part を消す。installing は downloaded に戻して checkpoints の .<名前>.part を消す。消すのは頭が作った名前のファイルだけ（リンクとフォルダーは消さない）。B:\quarantine にある OllamaSetup.exe と python-manager の msix には触らない（テストで確認）
+- 残り: 格納に失敗すると同じ引数での再試行は門が止める（R3 の「やり直せる失敗」で扱う）。quarantine の元ファイルは格納後も残る（削除は L1 の別手順として後で作る）
+- テスト 264 本（+18）。本物の通信はしない
+- 次: 本番確認（本物を 1 つ落とし、2 回の承認、checkpoints に入る、inventory.json と控え、一覧に出て描けるまで）。配信元の Content-Type が想定と違えば読む前に止まるので、そのときは足す
