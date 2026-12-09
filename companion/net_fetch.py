@@ -15,7 +15,20 @@ Checked 2026-12-08 against docs.python.org (http.client, ssl):
   Never any text from the server.
 - Library errors (http.client, ssl, socket) become FetchError
   timeout / tls / network, and their text is dropped (from None).
+
+R2c-3c-1 (2026-12-09): fetch_to streams a large file into a writable
+object while hashing it. It shares the redirect and header checks with
+fetch (_open), so the safety rules live in one place. Extra rules:
+- Content-Length is required and must not exceed max_bytes.
+- Body longer or shorter than Content-Length -> error.
+- sha256 must equal expected_sha256 (64 hex, checked before connecting).
+- Content-Type must be in accept (default: octet-stream only).
+- Too slow: average below min_rate over each rate_window, or total time
+  over total_timeout.
+- cancel (threading.Event) is checked before each read.
+- Write errors become write_failed. No file handling here.
 """
+import hashlib
 import http.client
 import os
 import re
@@ -25,6 +38,8 @@ from urllib.parse import urljoin, urlsplit
 
 REDIRECTS = (301, 302, 303, 307, 308)
 CHUNK = 65536
+OCTET_TYPES = ("application/octet-stream", "binary/octet-stream")
+HEX64 = re.compile(r"[0-9a-f]{64}")
 
 
 class FetchError(Exception):
@@ -77,16 +92,20 @@ def check_url(url, host_ok):
     return host, path
 
 
-def _fetch(url, *, host_ok, accept, max_bytes, timeout=30, total_timeout=120,
-          max_redirects=3, conn_factory=None, clock=time.monotonic):
-    accept = tuple(a.lower() for a in accept)
-    if conn_factory is None:
-        ctx = make_context()
+def _default_factory(timeout):
+    ctx = make_context()
 
-        def conn_factory(host):
-            return http.client.HTTPSConnection(host, 443, timeout=timeout, context=ctx)
+    def factory(host):
+        return http.client.HTTPSConnection(host, 443, timeout=timeout, context=ctx)
 
-    start = clock()
+    return factory
+
+
+def _open(url, *, host_ok, accept, max_bytes, total_timeout, max_redirects,
+          conn_factory, clock, start):
+    """Follow redirects and check the response head. The body is not read.
+    Returns (conn, resp, status, host, url, content type, length or None).
+    The caller must close conn. On any error conn is closed here."""
     hops = 0
     current = url
     while True:
@@ -94,6 +113,7 @@ def _fetch(url, *, host_ok, accept, max_bytes, timeout=30, total_timeout=120,
             raise FetchError("too_slow")
         host, path = check_url(current, host_ok)
         conn = conn_factory(host)
+        keep = False
         try:
             conn.request("GET", path, headers={
                 "Host": host,
@@ -125,29 +145,115 @@ def _fetch(url, *, host_ok, accept, max_bytes, timeout=30, total_timeout=120,
                 clen = clen.strip()
                 if not clen.isdigit():
                     raise FetchError("bad_length", status, host)
-                if int(clen) > max_bytes:
+                clen = int(clen)
+                if clen > max_bytes:
                     raise FetchError("too_large", status, host)
-            buf = bytearray()
-            while True:
-                chunk = resp.read(min(CHUNK, max_bytes + 1 - len(buf)))
-                if not chunk:
-                    break
-                buf += chunk
-                if len(buf) > max_bytes:
-                    raise FetchError("too_large", status, host)
-                if clock() - start > total_timeout:
-                    raise FetchError("too_slow", status, host)
-            if clen is not None and len(buf) != int(clen):
-                raise FetchError("short_body", status, host)
-            return {"status": status, "url": current, "host": host,
-                    "content_type": ctype, "body": bytes(buf)}
+            keep = True
+            return conn, resp, status, host, current, ctype, clen
         finally:
-            conn.close()
+            if not keep:
+                conn.close()
 
-def fetch(url, **kw):
-    """Public entry. Library errors become FetchError without their text."""
+
+def _fetch(url, *, host_ok, accept, max_bytes, timeout=30, total_timeout=120,
+          max_redirects=3, conn_factory=None, clock=time.monotonic):
+    accept = tuple(a.lower() for a in accept)
+    if conn_factory is None:
+        conn_factory = _default_factory(timeout)
+    start = clock()
+    conn, resp, status, host, current, ctype, clen = _open(
+        url, host_ok=host_ok, accept=accept, max_bytes=max_bytes,
+        total_timeout=total_timeout, max_redirects=max_redirects,
+        conn_factory=conn_factory, clock=clock, start=start)
     try:
-        return _fetch(url, **kw)
+        buf = bytearray()
+        while True:
+            chunk = resp.read(min(CHUNK, max_bytes + 1 - len(buf)))
+            if not chunk:
+                break
+            buf += chunk
+            if len(buf) > max_bytes:
+                raise FetchError("too_large", status, host)
+            if clock() - start > total_timeout:
+                raise FetchError("too_slow", status, host)
+        if clen is not None and len(buf) != clen:
+            raise FetchError("short_body", status, host)
+        return {"status": status, "url": current, "host": host,
+                "content_type": ctype, "body": bytes(buf)}
+    finally:
+        conn.close()
+
+
+def _progress(fn, done, total):
+    try:
+        fn(done, total)
+    except Exception:  # a screen bug must not break the download
+        pass
+
+
+def _fetch_to(url, sink, *, host_ok, max_bytes, expected_sha256, accept=OCTET_TYPES,
+              timeout=30, total_timeout=7200, min_rate=262144, rate_window=60,
+              max_redirects=3, conn_factory=None, clock=time.monotonic,
+              cancel=None, on_progress=None, progress_every=1.0):
+    exp = expected_sha256.strip().lower() if isinstance(expected_sha256, str) else ""
+    if not HEX64.fullmatch(exp):
+        raise FetchError("bad_expected_hash")
+    if type(max_bytes) is not int or max_bytes <= 0:
+        raise FetchError("bad_max_bytes")
+    accept = tuple(a.lower() for a in accept)
+    if conn_factory is None:
+        conn_factory = _default_factory(timeout)
+    start = clock()
+    conn, resp, status, host, _, ctype, clen = _open(
+        url, host_ok=host_ok, accept=accept, max_bytes=max_bytes,
+        total_timeout=total_timeout, max_redirects=max_redirects,
+        conn_factory=conn_factory, clock=clock, start=start)
+    try:
+        if clen is None:
+            raise FetchError("no_length", status, host)
+        h = hashlib.sha256()
+        n = 0
+        win_t = last_p = clock()
+        win_n = 0
+        while True:
+            if cancel is not None and cancel.is_set():
+                raise FetchError("cancelled", status, host)
+            chunk = resp.read(min(CHUNK, clen + 1 - n))
+            if not chunk:
+                break
+            n += len(chunk)
+            if n > clen:
+                raise FetchError("long_body", status, host)
+            h.update(chunk)
+            try:
+                sink.write(chunk)
+            except OSError:
+                raise FetchError("write_failed", status, host) from None
+            now = clock()
+            if now - start > total_timeout:
+                raise FetchError("too_slow", status, host)
+            if now - win_t >= rate_window:
+                if n - win_n < min_rate * (now - win_t):
+                    raise FetchError("too_slow", status, host)
+                win_t, win_n = now, n
+            if on_progress is not None and now - last_p >= progress_every:
+                last_p = now
+                _progress(on_progress, n, clen)
+        if n != clen:
+            raise FetchError("short_body", status, host)
+        if h.hexdigest() != exp:
+            raise FetchError("hash_mismatch", status, host)
+        if on_progress is not None:
+            _progress(on_progress, n, clen)
+        return {"status": status, "host": host, "content_type": ctype,
+                "bytes": n, "sha256": exp}
+    finally:
+        conn.close()
+
+
+def _wrap(fn, *args, **kw):
+    try:
+        return fn(*args, **kw)
     except FetchError:
         raise
     except TimeoutError:
@@ -156,3 +262,13 @@ def fetch(url, **kw):
         raise FetchError("tls") from None
     except (http.client.HTTPException, OSError, ValueError, UnicodeError):
         raise FetchError("network") from None
+
+
+def fetch(url, **kw):
+    """Public entry (body in memory). Library errors become FetchError without their text."""
+    return _wrap(_fetch, url, **kw)
+
+
+def fetch_to(url, sink, **kw):
+    """Public entry (body streamed into sink). Library errors become FetchError without their text."""
+    return _wrap(_fetch_to, url, sink, **kw)
