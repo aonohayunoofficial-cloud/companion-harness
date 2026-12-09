@@ -21,6 +21,8 @@ body { font-family: sans-serif; margin: 0; display: flex; flex-direction: column
 .md ul, .md ol { margin: 2px 0; padding-left: 1.5em; }
 .md .gap { height: 0.5em; }
 .md code { background: #f0f0f0; padding: 0 2px; }
+.thumbs img { width: 120px; margin: 4px 4px 0 0; border: 1px solid #ccc; }
+.genimg { display: block; max-width: 360px; margin: 4px 0; border: 1px solid #ccc; }
 #bar { display: flex; padding: 8px; gap: 6px; }
 #text { flex: 1; }
 </style>
@@ -92,6 +94,20 @@ function addCards(e) {
     m.textContent = String(c.base) + " / " + String(c.size_gb) + " GB / " +
       (c.commercial ? "商用可" : "商用不可") + " / 見本 " + String(c.images) + " 枚";
     d.appendChild(m);
+    const nImg = Math.min(Number(c.images) || 0, 3);
+    if (nImg > 0 && /^[0-9]+$/.test(String(e.search_id)) && /^C[0-9]{1,2}$/.test(String(c.id))) {
+      const row = document.createElement("div");
+      row.className = "thumbs";
+      for (let k = 1; k <= nImg; k++) {
+        const img = document.createElement("img");
+        img.alt = "";
+        img.loading = "lazy";
+        img.onerror = () => { img.remove(); };
+        img.src = "/preview/" + e.search_id + "/" + c.id + "/" + k;
+        row.appendChild(img);
+      }
+      d.appendChild(row);
+    }
     box.appendChild(d);
   }
   logEl.appendChild(box);
@@ -179,6 +195,18 @@ function rich(text) {
   logEl.scrollTop = logEl.scrollHeight;
 }
 
+function addImage(e) {
+  // R2c-3b-3: a PNG made by comfy_generate, served by the head from images_dir
+  const name = String(e.file || "");
+  if (!/^img_[0-9]{8}-[0-9]{6}_[0-9]{1,10}\.png$/.test(name)) return;
+  const img = document.createElement("img");
+  img.className = "genimg";
+  img.alt = name;
+  img.onload = () => { logEl.scrollTop = logEl.scrollHeight; };
+  img.src = "/image/" + encodeURIComponent(name);
+  logEl.appendChild(img);
+}
+
 function handle(e) {
   if (e.type === "say") { if ((e.kind || "reply") === "reply") rich(e.text); else line(e.text, e.kind); }
   else if (e.type === "user_message") line("you: " + e.text, "you");
@@ -187,6 +215,7 @@ function handle(e) {
     showStatus();
   } else if (e.type === "approval_request") addApproval(e);
   else if (e.type === "screen" && e.kind === "model_cards") addCards(e);
+  else if (e.type === "screen" && e.kind === "image") addImage(e);
   else if (e.type === "approval_closed") {
     const d = document.getElementById("ap-" + e.id);
     if (d) d.remove();

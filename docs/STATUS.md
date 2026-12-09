@@ -252,3 +252,16 @@
 - 残り: 生成のあと GPU メモリは 21.1GB（GLM が戻った分と ComfyUI のプロセスが持つ分）。/free の後に ComfyUI がどれだけ手放したかは分けて測っていない。R2d の VRAM 測定で確かめる
 - 残り: 失敗した呼び出しと同じ引数での呼び直しは門が拒否する（SPEC-LOG-004）。ComfyUI を起動し忘れて失敗し、起動してから同じ頼み方をすると断られる。comfy_not_running のような「やり直せる失敗」の扱いは R3 で決める
 - 次: R2c-3b-3 で見本画像と生成した絵を頭を経由して画面に届ける。R2c-3c でダウンロードを裏で動かす仕組み、承認カードでの名前の変更、検査、格納、inventory.json への記録
+
+## 2026-12-09 R2c-3b-3 絵を画面に出す（生成した絵と見本画像）
+
+- 済: server.py に /image/<名前>。B:\outputs\images（head.yaml の comfy.images_dir）にある img_YYYYMMDD-HHMMSS_<数字>.png の形の名前で、リンクでない本物の PNG だけを返す。それ以外は 404
+- 済: server.py に /preview/<検索番号>/<C番号>/<n>。画面が表示するときだけ頭が net_fetch で取りに行く。2MB まで、JPEG・PNG・WebP の印で始まるものだけ。最大12枚を覚えて2回は取らない。同時3本まで。新しい検索をすると前の番号は 404。理由の文字は捨てる。LLM には画像を渡さない
+- 済: 頭の画面に CSP（default-src 'none'、画像は自分から、スクリプトはこのページのものを sha256 で照合）。すべての返事に nosniff と no-referrer。画像には Cross-Origin-Resource-Policy: same-origin。Sec-Fetch-Site が他のサイトなら画像は 403
+- 済: 生成が終わると screen イベント（kind=image）で画面に絵を出す。カードには見本の小さな画像を最大3枚。どちらも DOM の部品と textContent だけで組み立てる
+- わかったこと（12-09）: image.civitai.com は見本画像を 301 で blobs-b2.civitai.com へ転送する。net_fetch が転送先を許可一覧で確かめて止めたので気づけた（r2c1e のときは Invoke-WebRequest が黙って追っていた）。見本画像専用の許可一覧 PREVIEW_HOSTS（image.civitai.com、blobs-b2.civitai.com の完全一致のみ）を足した。ダウンロード用の一覧（model_search.py）には足していない（テストで確認）
+- テスト 209 本（+11）
+- 本番確認（12-09）: 猫の絵が /image/ で表示された。画面は CSP 付きで connected。「SDXLで写実系のモデルを探して」でカードに見本画像が並んだ
+- 残り: 画像を描くのはブラウザなので、ブラウザの画像を読む部分の弱点を狙った細工画像のおそれは残る（入口は上の制限で狭めた）。Windows とブラウザを最新に保つ
+- 残り: max_nsfw_level は null（12-08 の決定）なので、見本画像に成人向けのものが混ざることがある。変えるときは head.yaml の1行
+- 次: R2c-3c でダウンロードを裏で動かす仕組み、承認カードでの名前の変更、検査、格納、inventory.json への記録

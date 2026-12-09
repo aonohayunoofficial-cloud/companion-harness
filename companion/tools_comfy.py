@@ -9,10 +9,11 @@ comfy_search_models L0  searches Civitai through net_fetch. The LLM gets our wor
 """
 import json
 import secrets
+import threading
 import time
 from datetime import datetime
 import os
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
 import comfy_client as cc
 import model_install as mi
@@ -24,6 +25,37 @@ BASES = {"sdxl": "SDXL 1.0", "pony": "Pony", "illustrious": "Illustrious"}
 MAX_QUERY = 50
 MAX_LIST = 50
 SEARCH_MAX_BYTES = 20_000_000
+PREVIEW_TYPES = ("image/jpeg", "image/png", "image/webp")
+PREVIEW_MAX_BYTES = 2_000_000
+PREVIEW_CACHE = 12
+
+
+def image_type(b):
+    """Content type from the first bytes. Only JPEG, PNG and WebP."""
+    if b.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if b.startswith(cc.PNG_SIG):
+        return "image/png"
+    if len(b) >= 12 and b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+PREVIEW_HOSTS = ("image.civitai.com", "blobs-b2.civitai.com")  # image.civitai.com answers 301 to blobs-b2 (checked 2026-12-09)
+
+
+def _preview_host_ok(url):
+    """Preview images only: https on 443 to an exact host in PREVIEW_HOSTS. Not used for downloads."""
+    if not isinstance(url, str) or not url:
+        return False
+    try:
+        p = urlsplit(url)
+        port = p.port
+    except ValueError:
+        return False
+    if p.scheme != "https" or p.username or p.password or port not in (None, 443):
+        return False
+    return (p.hostname or "").lower() in PREVIEW_HOSTS
 REPARSE = 0x400
 
 
@@ -72,10 +104,47 @@ class SearchTool:
         self.limit = int(c.get("search_limit") or 3)
         self.max_level = c.get("max_nsfw_level")
         self.fetch = fetch or nf.fetch
+        self.pv = (0, {})  # (search id, {cid: preview urls}), replaced as one value
+        self.pv_cache = {}
+        self.pv_lock = threading.Lock()
+        self.pv_sem = threading.BoundedSemaphore(3)
         self.last = {}
+
+    def preview_url(self, gen, cid, n):
+        """URL of preview n (1-based) of candidate cid in search gen, else None."""
+        cur, urls = self.pv
+        lst = urls.get(cid) if gen == cur else None
+        if not lst or not 1 <= n <= len(lst):
+            return None
+        return lst[n - 1]
+
+    def fetch_preview(self, url):
+        """(bytes, content type) or (None, None). Only when the screen asks. Never raises."""
+        with self.pv_lock:
+            hit = self.pv_cache.get(url)
+        if hit:
+            return hit
+        try:
+            with self.pv_sem:
+                r = self.fetch(url, host_ok=_preview_host_ok, accept=PREVIEW_TYPES,
+                               max_bytes=PREVIEW_MAX_BYTES, timeout=20, total_timeout=30)
+            body = r["body"]
+        except Exception:  # FetchError or anything else: no text is kept
+            return None, None
+        ctype = image_type(body) if isinstance(body, bytes) else None
+        if ctype is None or len(body) > PREVIEW_MAX_BYTES:
+            return None, None
+        with self.pv_lock:
+            if url in self.pv_cache or len(self.pv_cache) < PREVIEW_CACHE:
+                self.pv_cache[url] = (body, ctype)
+        return body, ctype
 
     def run(self, args):
         self.last = {}
+        gen = self.pv[0] + 1
+        self.pv = (gen, {})
+        with self.pv_lock:
+            self.pv_cache.clear()
         base = args.get("base") or "sdxl"
         if not isinstance(base, str) or base not in BASES:
             return {"result": "error", "error": "bad_base"}
@@ -99,9 +168,10 @@ class SearchTool:
             return {"result": "error", "error": "bad_json"}
         out = ms.normalize_civitai(data, max_level=self.max_level, limit=self.limit)
         self.last = out["downloads"]
+        self.pv = (gen, {c["id"]: list(out["cards"][c["id"]]["images"]) for c in out["llm"]})
         res = {"result": "ok", "candidates": out["llm"], "dropped": out["dropped"]}
         if out["llm"]:
-            res["screen"] = {"kind": "model_cards", "cards": [
+            res["screen"] = {"kind": "model_cards", "search_id": gen, "cards": [
                 {"id": c["id"], "name": out["cards"][c["id"]]["name"], "base": c["base"],
                  "size_gb": c["size_gb"], "commercial": c["commercial"],
                  "images": len(out["cards"][c["id"]]["images"])} for c in out["llm"]]}
@@ -223,7 +293,8 @@ class GenerateTool:
                 os.remove(tmp)
             return {"result": "error", "error": "save_failed"}
         return {"result": "ok", "file": name, "shape": shape, "model": model,
-                "seconds": round(time.monotonic() - t0, 1)}
+                "seconds": round(time.monotonic() - t0, 1),
+                "screen": {"kind": "image", "file": name}}
 
 
 def make_tools(cfg, fetch=None, client=None):

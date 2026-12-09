@@ -6,6 +6,8 @@ page, so other web pages cannot drive the head.
 from __future__ import annotations
 
 import base64
+import re
+import stat
 import hashlib
 import json
 import os
@@ -16,6 +18,23 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_MESSAGE = 1 << 20
+MAX_IMAGE_FILE = 60_000_000
+PNG_SIG = b"\x89PNG\r\n\x1a\n"
+REPARSE = 0x400
+IMAGE_PATH = re.compile(r"/image/(img_[0-9]{8}-[0-9]{6}_[0-9]{1,10}\.png)")
+PREVIEW_PATH = re.compile(r"/preview/([0-9]{1,6})/(C[0-9]{1,2})/([1-9])")
+SCRIPT_RX = re.compile(r"<script>(.*?)</script>", re.S)
+IMAGE_HEADERS = {"Cross-Origin-Resource-Policy": "same-origin"}
+
+
+def console_csp(html: bytes, port: int) -> str:
+    """CSP for console.html (R2c-3b-3). The inline script runs only if its sha256 matches."""
+    text = html.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+    hashes = " ".join("'sha256-%s'" % base64.b64encode(hashlib.sha256(s.encode("utf-8")).digest()).decode("ascii")
+                      for s in SCRIPT_RX.findall(text)) or "'none'"
+    return ("default-src 'none'; script-src %s; style-src 'unsafe-inline'; img-src 'self'; "
+            "connect-src 'self' ws://127.0.0.1:%d ws://localhost:%d; base-uri 'none'; "
+            "form-action 'none'; frame-ancestors 'none'" % (hashes, port, port))
 
 
 class _Closed(Exception):
@@ -103,6 +122,7 @@ class Hub:
     def __init__(self, head, console_path: str):
         self.head = head
         self.console_path = console_path
+        self.images_dir = ((getattr(head, "cfg", None) or {}).get("comfy") or {}).get("images_dir")
         self.lock = threading.Lock()
         self.clients = set()
         self.clients_lock = threading.Lock()
@@ -116,6 +136,10 @@ class Hub:
     def remove(self, c) -> None:
         with self.clients_lock:
             self.clients.discard(c)
+
+    def search_tool(self):
+        entry = (getattr(self.head, "tools", None) or {}).get("comfy_search_models") or {}
+        return entry.get("search")
 
     def broadcast(self, events: list) -> None:
         with self.clients_lock:
@@ -199,11 +223,15 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def _send(self, code: int, ctype: str, body: bytes) -> None:
+    def _send(self, code: int, ctype: str, body: bytes, extra: dict | None = None) -> None:
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
@@ -221,8 +249,51 @@ class Handler(BaseHTTPRequestHandler):
                     body = f.read()
             except FileNotFoundError:
                 return self._send(404, "text/plain; charset=utf-8", b"console.html not found")
-            return self._send(200, "text/html; charset=utf-8", body)
+            return self._send(200, "text/html; charset=utf-8", body,
+                              {"Content-Security-Policy": console_csp(body, self.server.server_address[1])})
+        m = IMAGE_PATH.fullmatch(path)
+        if m:
+            return self._image(m.group(1))
+        m = PREVIEW_PATH.fullmatch(path)
+        if m:
+            return self._preview(int(m.group(1)), m.group(2), int(m.group(3)))
         return self._send(404, "text/plain; charset=utf-8", b"not found")
+
+    def _same_site(self) -> bool:
+        s = self.headers.get("Sec-Fetch-Site")
+        return s is None or s in ("same-origin", "none")
+
+    def _image(self, name: str):
+        """A PNG made by comfy_generate, from images_dir only (R2c-3b-3)."""
+        if not self._same_site():
+            return self._send(403, "text/plain; charset=utf-8", b"forbidden")
+        d = self.server.hub.images_dir
+        data = b""
+        if d:
+            p = os.path.join(d, name)
+            try:
+                st = os.lstat(p)
+                same = os.path.normcase(os.path.realpath(p)) == os.path.normcase(os.path.normpath(p))
+                if (same and stat.S_ISREG(st.st_mode) and not getattr(st, "st_file_attributes", 0) & REPARSE
+                        and st.st_size <= MAX_IMAGE_FILE):
+                    with open(p, "rb") as f:
+                        data = f.read(MAX_IMAGE_FILE + 1)
+            except OSError:
+                data = b""
+        if not data.startswith(PNG_SIG) or len(data) > MAX_IMAGE_FILE:
+            return self._send(404, "text/plain; charset=utf-8", b"not found")
+        return self._send(200, "image/png", data, IMAGE_HEADERS)
+
+    def _preview(self, gen: int, cid: str, n: int):
+        """A Civitai preview, fetched by the head on demand (R2c-3b-3). The browser never goes outside."""
+        if not self._same_site():
+            return self._send(403, "text/plain; charset=utf-8", b"forbidden")
+        search = self.server.hub.search_tool()
+        url = search.preview_url(gen, cid, n) if search is not None else None
+        data, ctype = search.fetch_preview(url) if url else (None, None)
+        if not data:
+            return self._send(404, "text/plain; charset=utf-8", b"not found")
+        return self._send(200, ctype, data, IMAGE_HEADERS)
 
     def _ws(self):
         hub = self.server.hub
