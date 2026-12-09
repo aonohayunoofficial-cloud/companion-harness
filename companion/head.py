@@ -254,7 +254,10 @@ class Head:
     def _execute(self, name: str, args: dict, h: str, info: dict) -> tuple:
         entry = self.tools[name]
         try:
-            res = entry["run"](args)
+            if entry.get("gpu_job") and not self._release_llm():
+                res = {"result": "error", "error": "llm_unload_failed"}
+            else:
+                res = entry["run"](args)
         except Exception as e:  # a tool bug must not kill the head
             res = {"result": "error", "error": type(e).__name__}  # no message text (SPEC-GATE-006)
         if not isinstance(res, dict):
@@ -278,6 +281,18 @@ class Head:
         if ok and isinstance(screen, dict):
             evs.append(self.event("screen", **{k: v for k, v in screen.items() if k not in ("type", "ts")}))
         return res, evs
+
+    def _release_llm(self) -> bool:
+        """SPEC-VRAM-001: the LLM leaves VRAM before a GPU job. It reloads on the next chat."""
+        fn = getattr(self.llm, "unload", None)
+        if fn is None:
+            return True
+        try:
+            ok = bool(fn())
+        except Exception:
+            ok = False
+        self.log_event("llm_unload", model=self.model_name, ok=ok)
+        return ok
 
     # ---- approvals
     def _approval_event(self, rec: dict) -> dict:

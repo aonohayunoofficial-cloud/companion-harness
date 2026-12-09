@@ -53,6 +53,17 @@ class OllamaLLM:
         return data["message"]
 
 
+    def unload(self) -> bool:
+        """keep_alive 0 with no prompt unloads the model (SPEC-VRAM-001). Never raises."""
+        url = self.url[: -len("/api/chat")] + "/api/generate"
+        try:
+            r = self.session.post(url, json={"model": self.model, "keep_alive": 0},
+                                  timeout=60, allow_redirects=False)
+        except requests.RequestException:
+            return False
+        return r.status_code == 200
+
+
 def load_llm(models_yaml: str, timeout_s: int = 300):
     """Returns (active name, backend). Refuses 11434 (the normal user's Ollama)."""
     with open(models_yaml, encoding="utf-8") as f:

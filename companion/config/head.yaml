@@ -17,8 +17,12 @@ llm:
   timeout_s: 300
 
 # R2c-3a: tools the LLM can call (besides confirm_with_user / cannot_do)
-tools: [comfy_list_models, comfy_search_models]
+tools: [comfy_list_models, comfy_search_models, comfy_generate]
 comfy:
   checkpoints_dir: 'A:\ComfyUI\ComfyUI\models\checkpoints'
   search_limit: 3            # candidates shown at once
   max_nsfw_level: null       # null = no limit (12-08). minor / poi are always dropped
+  comfy_port: 8188           # ComfyUI on 127.0.0.1 only (R2c-3b-2)
+  workflow: 'workflows\sdxl_txt2img.json'
+  images_dir: 'B:\outputs\images'
+  gen_timeout_s: 300         # upper bound for one image, then /interrupt

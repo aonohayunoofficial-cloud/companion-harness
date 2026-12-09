@@ -237,3 +237,18 @@
 - 残り: GLM が項目の間に空行を入れると番号付き箇条書きがすべて「1.」になる（リストが空行で切れる）。R2c-3b-2 でリスト途中の空行を読み飛ばすよう直す
 - 残り: GLM がダウンロードできない段階で「どれをダウンロードしますか？」と聞く。R2c-3c でダウンロードをつなげば解消
 - 次: R2c-3b-2 で comfy_client.py（127.0.0.1 だけ、http.client）と comfy_generate（終わるまで待つ形、生成の前に LLM を VRAM から降ろす）。R2c-3b-3 で見本画像を頭を経由して画面に届ける
+
+## 2026-12-09 R2c-3b-2 画像の生成（comfy_generate）を頭につないだ
+
+- 済: companion\comfy_client.py を新規作成。127.0.0.1 だけに http.client でつなぐ（転送・プロキシなし）。使う窓口は /prompt、/history/{id}、/view、/interrupt、/free。ComfyUI の返事の文章は残さず、短い理由語だけにする。画像は PNG の印で始まり名前の形が正しいものだけ受け取る
+- 済: comfy_generate（L0、writes=OUTPUTS、path_args out_dir=write）。LLM が決めるのは prompt・negative・model（一覧にあるものだけ）・shape（portrait / landscape / square）の4つ。保存先は頭が B:\outputs\images に固定し（fixed_args）、門で判定する。ファイル名は img_YYYYMMDD-HHMMSS_<seed>.png を頭が決める。.part に書いてから名前を変える。上限 300 秒で /interrupt。失敗しても /free を必ず送る
+- 済: ワークフローは companion\workflows\sdxl_txt2img.json（harness の sd15_txt2img.json を写したもの。中身は SDXL 用）。ノード7つの番号と種類が決めたとおりでなければ生成しない
+- 済: 頭は gpu_job の印があるツールの前に LLM を VRAM から降ろす（Ollama に keep_alive 0、SPEC-VRAM-001）。降ろせなければ生成しない。LLM は次の会話で読み込み直される
+- 済: 画面の番号付き箇条書きで、項目の間の空行を読み飛ばす（「1.」ばかりになる件）
+- テスト 198 本（+21）。ComfyUI は偽の応答で確かめた
+- 確認（12-09）: ComfyUI 0.47.0。custom_nodes は標準のものだけ（example_node.py.example、websocket_image_save.py）。ComfyUI-Manager なし。run_nvidia_gpu.bat に --listen なし。起動時に 8188 の待ち受けが 127.0.0.1 だけであることを確認した（R4 の確認のうち待ち受け先は済み）
+- 本番確認（glm-4.7-flash、12-09 21:41）: 「猫の絵を描いて」で user_message → llm（18.8 秒、うち読み込み 15.7 秒）→ llm_unload ok → comfy_generate ok（約 10 秒、SDXL の読み込み込み）→ llm（5.2 秒、うち読み込み 4.4 秒）→ say。B:\outputs\images に PNG が1枚（1.8MB）、.part なし
+- 残り: ComfyUI も自分の output フォルダーに同じ絵を保存する（二重保存）。R4 で出力先を変えるときに直す
+- 残り: 生成のあと GPU メモリは 21.1GB（GLM が戻った分と ComfyUI のプロセスが持つ分）。/free の後に ComfyUI がどれだけ手放したかは分けて測っていない。R2d の VRAM 測定で確かめる
+- 残り: 失敗した呼び出しと同じ引数での呼び直しは門が拒否する（SPEC-LOG-004）。ComfyUI を起動し忘れて失敗し、起動してから同じ頼み方をすると断られる。comfy_not_running のような「やり直せる失敗」の扱いは R3 で決める
+- 次: R2c-3b-3 で見本画像と生成した絵を頭を経由して画面に届ける。R2c-3c でダウンロードを裏で動かす仕組み、承認カードでの名前の変更、検査、格納、inventory.json への記録

@@ -160,6 +160,9 @@ function rich(text) {
         inline(li, m[1]);
         list.appendChild(li);
         i++;
+        let j = i;
+        while (j < rows.length && rows[j].trim() === "") j++;
+        if (j > i && j < rows.length && rx.test(rows[j])) i = j;
       }
       box.appendChild(list);
       continue;

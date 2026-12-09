@@ -8,9 +8,13 @@ comfy_search_models L0  searches Civitai through net_fetch. The LLM gets our wor
 - A new search replaces the previous candidates (comfy_download_model, R2c-3c, uses them).
 """
 import json
+import secrets
+import time
+from datetime import datetime
 import os
 from urllib.parse import quote, urlencode
 
+import comfy_client as cc
 import model_install as mi
 import model_search as ms
 import net_fetch as nf
@@ -104,9 +108,128 @@ class SearchTool:
         return res
 
 
-def make_tools(cfg, fetch=None):
+HERE = os.path.dirname(os.path.abspath(__file__))
+SHAPES = {"portrait": (832, 1216), "landscape": (1216, 832), "square": (1024, 1024)}
+MAX_PROMPT = 1000
+MAX_NEGATIVE = 500
+WF_NODES = {"3": "KSampler", "4": "CheckpointLoaderSimple", "5": "EmptyLatentImage",
+            "6": "CLIPTextEncode", "7": "CLIPTextEncode", "8": "VAEDecode", "9": "SaveImage"}
+SAVE_PREFIX = "companion"
+
+
+def _clean_text(v, limit, need):
+    if v is None:
+        v = ""
+    if not isinstance(v, str):
+        raise ValueError("bad_prompt")
+    s = " ".join("".join(ch if ch.isprintable() else " " for ch in v).split())
+    if need and not s:
+        raise ValueError("empty_prompt")
+    if len(s) > limit:
+        raise ValueError("prompt_too_long")
+    return s
+
+
+def load_workflow(path):
+    """API-format workflow with the fixed node layout, else ValueError('bad_workflow')."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            g = json.load(f)
+    except (OSError, ValueError):
+        raise ValueError("bad_workflow") from None
+    if not isinstance(g, dict) or set(g) != set(WF_NODES):
+        raise ValueError("bad_workflow")
+    for k, cls in WF_NODES.items():
+        n = g[k]
+        if not isinstance(n, dict) or n.get("class_type") != cls or not isinstance(n.get("inputs"), dict):
+            raise ValueError("bad_workflow")
+    return g
+
+
+class GenerateTool:
+    """comfy_generate: one image, waits until done (R2c-3b-2). The head unloads the LLM first (gpu_job)."""
+
+    def __init__(self, cfg, client=None, clock=None):
+        c = cfg.get("comfy") or {}
+        self.ck_dir = c.get("checkpoints_dir")
+        wf = c.get("workflow") or os.path.join("workflows", "sdxl_txt2img.json")
+        self.workflow = wf if os.path.isabs(wf) else os.path.join(HERE, wf)
+        self.timeout = float(c.get("gen_timeout_s") or 300)
+        self.port = int(c.get("comfy_port") or 8188)
+        self.client = client
+        self.clock = clock or datetime.now
+
+    def _client(self):
+        if self.client is None:
+            self.client = cc.ComfyClient(self.port)
+        return self.client
+
+    def run(self, args):
+        out_dir = args.get("out_dir")
+        if not isinstance(out_dir, str) or not os.path.isabs(out_dir):
+            return {"result": "error", "error": "no_out_dir"}
+        try:
+            prompt = _clean_text(args.get("prompt"), MAX_PROMPT, True)
+            negative = _clean_text(args.get("negative"), MAX_NEGATIVE, False)
+        except ValueError as e:
+            return {"result": "error", "error": str(e)}
+        shape = args.get("shape") or "portrait"
+        if not isinstance(shape, str) or shape not in SHAPES:
+            return {"result": "error", "error": "bad_shape"}
+        listed = ListTool().run({"dir": self.ck_dir})
+        if listed.get("result") != "ok":
+            return {"result": "error", "error": "list_failed"}
+        names = [m["name"] for m in listed["models"]]
+        model = args.get("model")
+        if model in (None, "") and len(names) == 1:
+            model = names[0]
+        if not isinstance(model, str) or model not in names:
+            return {"result": "error", "error": "unknown_model"}
+        try:
+            graph = load_workflow(self.workflow)
+        except ValueError as e:
+            return {"result": "error", "error": str(e)}
+        seed = secrets.randbelow(2 ** 31)
+        w, h = SHAPES[shape]
+        graph["3"]["inputs"]["seed"] = seed
+        graph["4"]["inputs"]["ckpt_name"] = model
+        graph["5"]["inputs"].update({"width": w, "height": h, "batch_size": 1})
+        graph["6"]["inputs"]["text"] = prompt
+        graph["7"]["inputs"]["text"] = negative
+        graph["9"]["inputs"]["filename_prefix"] = SAVE_PREFIX
+        try:
+            os.makedirs(out_dir, exist_ok=True)
+        except OSError:
+            return {"result": "error", "error": "out_dir_failed"}
+        if os.path.normcase(os.path.realpath(out_dir)) != os.path.normcase(os.path.normpath(out_dir)):
+            return {"result": "error", "error": "out_dir_link"}
+        client = self._client()
+        t0 = time.monotonic()
+        try:
+            png = client.generate(graph, self.timeout)
+        except cc.ComfyError as e:
+            return {"result": "error", "error": "comfy_" + e.reason}
+        finally:
+            client.free()
+        name = "img_%s_%d.png" % (self.clock().strftime("%Y%m%d-%H%M%S"), seed)
+        final = os.path.join(out_dir, name)
+        tmp = os.path.join(out_dir, "." + name + ".part")
+        try:
+            with open(tmp, "xb") as f:
+                f.write(png)
+            os.rename(tmp, final)
+        except OSError:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            return {"result": "error", "error": "save_failed"}
+        return {"result": "ok", "file": name, "shape": shape, "model": model,
+                "seconds": round(time.monotonic() - t0, 1)}
+
+
+def make_tools(cfg, fetch=None, client=None):
     c = cfg.get("comfy") or {}
     search = SearchTool(cfg, fetch)
+    gen = GenerateTool(cfg, client=client)
     tools = {
         "comfy_list_models": {
             "decl": {"name": "comfy_list_models", "level": "L0", "writes": [], "external": False,
@@ -131,6 +254,23 @@ def make_tools(cfg, fetch=None):
                 "required": []},
             "run": search.run,
             "search": search,
+        },
+        "comfy_generate": {
+            "decl": {"name": "comfy_generate", "level": "L0", "writes": ["OUTPUTS"], "external": False,
+                     "path_args": {"out_dir": "write"}},
+            "description": ("Draw one image with ComfyUI on this PC and save it. Takes about half a minute. "
+                            "prompt: what to draw, in English words. negative: what to avoid (optional). "
+                            "model: a file name from comfy_list_models (optional when only one is installed). "
+                            "shape: portrait, landscape or square."),
+            "parameters": {"type": "object", "properties": {
+                "prompt": {"type": "string", "description": "what to draw, English words"},
+                "negative": {"type": "string", "description": "what to avoid (optional)"},
+                "model": {"type": "string", "description": "checkpoint file name (optional)"},
+                "shape": {"type": "string", "enum": sorted(SHAPES), "description": "default portrait"}},
+                "required": ["prompt"]},
+            "fixed_args": {"out_dir": c.get("images_dir")},
+            "gpu_job": True,
+            "run": gen.run,
         },
     }
     enabled = cfg.get("tools")
