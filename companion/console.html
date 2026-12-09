@@ -14,6 +14,13 @@ body { font-family: sans-serif; margin: 0; display: flex; flex-direction: column
 .sys { color: #888; font-size: 12px; }
 .ap { border: 1px solid #c90; background: #fff8e6; margin: 4px 8px; padding: 6px; }
 .card { border: 1px solid #9ab; background: #f4f8ff; margin: 4px 0; padding: 6px; }
+.md { white-space: normal; }
+.md table { border-collapse: collapse; margin: 4px 0; }
+.md th, .md td { border: 1px solid #bbb; padding: 2px 6px; }
+.md th { background: #f0f0f0; }
+.md ul, .md ol { margin: 2px 0; padding-left: 1.5em; }
+.md .gap { height: 0.5em; }
+.md code { background: #f0f0f0; padding: 0 2px; }
 #bar { display: flex; padding: 8px; gap: 6px; }
 #text { flex: 1; }
 </style>
@@ -91,8 +98,86 @@ function addCards(e) {
   logEl.scrollTop = logEl.scrollHeight;
 }
 
+function inline(parent, text) {
+  // **bold** and `code` only. DOM nodes; text always goes in through textContent / text nodes.
+  const parts = String(text).split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/);
+  for (const p of parts) {
+    if (!p) continue;
+    let el;
+    if (p.length > 4 && p.startsWith("**") && p.endsWith("**")) {
+      el = document.createElement("b"); el.textContent = p.slice(2, -2);
+    } else if (p.length > 2 && p.startsWith("`") && p.endsWith("`")) {
+      el = document.createElement("code"); el.textContent = p.slice(1, -1);
+    } else {
+      el = document.createTextNode(p);
+    }
+    parent.appendChild(el);
+  }
+}
+
+function cells(row) {
+  let s = row.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|")) s = s.slice(0, -1);
+  return s.split("|").map((x) => x.trim());
+}
+
+function rich(text) {
+  // R2c-3b-1: small markdown subset for LLM replies (table, lists, headings, bold, code)
+  const box = document.createElement("div");
+  box.className = "line reply md";
+  const rows = String(text).split(/\r?\n/);
+  const ulRx = /^\s*[-*]\s+(.*)$/;
+  const olRx = /^\s*\d+[.)]\s+(.*)$/;
+  let i = 0;
+  while (i < rows.length) {
+    const r = rows[i];
+    if (/^\s*\|/.test(r)) {
+      const tbl = document.createElement("table");
+      let first = true;
+      while (i < rows.length && /^\s*\|/.test(rows[i])) {
+        const cs = cells(rows[i]);
+        i++;
+        if (cs.every((c) => /^:?-{2,}:?$/.test(c))) continue;
+        const tr = document.createElement("tr");
+        for (const c of cs) {
+          const td = document.createElement(first ? "th" : "td");
+          inline(td, c);
+          tr.appendChild(td);
+        }
+        tbl.appendChild(tr);
+        first = false;
+      }
+      box.appendChild(tbl);
+      continue;
+    }
+    const rx = ulRx.test(r) ? ulRx : (olRx.test(r) ? olRx : null);
+    if (rx) {
+      const list = document.createElement(rx === ulRx ? "ul" : "ol");
+      let m;
+      while (i < rows.length && (m = rx.exec(rows[i]))) {
+        const li = document.createElement("li");
+        inline(li, m[1]);
+        list.appendChild(li);
+        i++;
+      }
+      box.appendChild(list);
+      continue;
+    }
+    const h = /^\s*#{1,6}\s+(.*)$/.exec(r);
+    const p = document.createElement("div");
+    if (h) { const b = document.createElement("b"); inline(b, h[1]); p.appendChild(b); }
+    else if (r.trim() === "") p.className = "gap";
+    else inline(p, r);
+    box.appendChild(p);
+    i++;
+  }
+  logEl.appendChild(box);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
 function handle(e) {
-  if (e.type === "say") line(e.text, e.kind || "reply");
+  if (e.type === "say") { if ((e.kind || "reply") === "reply") rich(e.text); else line(e.text, e.kind); }
   else if (e.type === "user_message") line("you: " + e.text, "you");
   else if (e.type === "state") {
     for (const k of ["model", "busy", "thinking"]) if (k in e) st[k] = e[k];

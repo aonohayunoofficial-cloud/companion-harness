@@ -15,7 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 IMAGE_LEVELS = (1, 2, 4, 8, 16)  # single levels seen on images (probe r2c2a, 2026-12-08)
 BLOCKED_BIT = 32                 # seen only in model nsfwLevel (60, 61). Such models are dropped.
 SDXL_FAMILY = ("SDXL 1.0", "Pony", "Illustrious", "NoobAI")
-LLM_KEYS = ("id", "base", "commercial", "no_credit", "derivatives",
+LLM_KEYS = ("id", "base", "commercial", "credit_required", "modify_ok",
             "size_gb", "downloads", "thumbs_up")
 EXACT_HOSTS = ("civitai.com", "image.civitai.com", "huggingface.co")
 PATTERN_HOSTS = (
@@ -218,8 +218,8 @@ def normalize_civitai(data, max_level=None, limit=3):
             "id": cid,
             "base": base,
             "commercial": _commercial(m.get("allowCommercialUse")),
-            "no_credit": m.get("allowNoCredit") is True,
-            "derivatives": m.get("allowDerivatives") is True,
+            "credit_required": m.get("allowNoCredit") is not True,  # unknown -> required (safe side)
+            "modify_ok": m.get("allowDerivatives") is True,
             "size_gb": round(f["size_bytes"] / 1024 ** 3, 1),
             "downloads": _count(stats.get("downloadCount")),
             "thumbs_up": _count(stats.get("thumbsUpCount")),

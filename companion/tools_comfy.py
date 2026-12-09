@@ -121,6 +121,9 @@ def make_tools(cfg, fetch=None):
                      "path_args": {}},
             "description": ("Search Civitai for image generation models (checkpoints) that can be downloaded. "
                             "Returns candidates C1, C2, ... with base model, license flags, size and popularity. "
+                            "License flags: commercial = images made with it may be used commercially; "
+                            "credit_required = the creator must be credited; "
+                            "modify_ok = the model may be modified or merged. "
                             "Model names are not returned; the user sees them on cards on the screen."),
             "parameters": {"type": "object", "properties": {
                 "query": {"type": "string", "description": "short search words (optional)"},

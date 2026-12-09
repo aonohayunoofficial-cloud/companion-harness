@@ -4,6 +4,8 @@ Only "active" in models.yaml decides the model. mock never calls an LLM.
 """
 from __future__ import annotations
 
+import re
+
 import requests
 import yaml
 
@@ -32,6 +34,8 @@ class OllamaLLM:
         self.model = model
         self.num_ctx = num_ctx
         self.timeout_s = timeout_s
+        self.session = requests.Session()
+        self.session.trust_env = False  # no proxy env vars, Windows proxy settings or .netrc (R2c-3b-1)
         self.last_meta = {}
 
     def chat(self, messages: list, tools: list) -> dict:
@@ -39,7 +43,9 @@ class OllamaLLM:
                 "options": {"num_ctx": self.num_ctx}}
         if tools:
             body["tools"] = tools
-        r = requests.post(self.url, json=body, timeout=self.timeout_s)
+        r = self.session.post(self.url, json=body, timeout=self.timeout_s, allow_redirects=False)
+        if r.status_code != 200:
+            raise RuntimeError("ollama_status_%d" % r.status_code)
         r.raise_for_status()
         data = r.json()
         self.last_meta = {k: data.get(k) for k in
@@ -59,5 +65,7 @@ def load_llm(models_yaml: str, timeout_s: int = 300):
         base = d["ollama"]["base_url"]
         if ":11434" in base:
             raise ValueError("port 11434 belongs to the normal user")
+        if not re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):\d{1,5}/?", base):
+            raise ValueError("ollama must be on 127.0.0.1")
         return name, OllamaLLM(base, m["model"], int(d["ollama"]["num_ctx"]), timeout_s)
     raise ValueError("unknown provider: " + str(m["provider"]))

@@ -63,7 +63,7 @@ class TestNormalize(unittest.TestCase):
     def test_normal_candidate(self):
         r = run(make_model())
         self.assertEqual(r["llm"], [{"id": "C1", "base": "SDXL 1.0", "commercial": True,
-                                     "no_credit": False, "derivatives": False, "size_gb": 6.5,
+                                     "credit_required": True, "modify_ok": False, "size_gb": 6.5,
                                      "downloads": 638006, "thumbs_up": 13371}])
         self.assertEqual(r["downloads"]["C1"], {
             "url": "https://civitai.com/api/download/models/2514955", "sha256": SHA.lower(),
