@@ -166,3 +166,7 @@ CSV: A:\workspace\results\comfy_cold_warm.csv
 ## 2026-12-11 01:17 文書だけ：自分から話しかける条件の数値
 - PC の設定・フォルダーの変更はなし。DESIGN v0.11、HANDOFF §23、STATUS に書いた
 - .md の控えは results\（*.<日時>-proactive.bak）
+
+## 2026-12-11 01:25 文書だけ：段ボールの中身一覧は R6 に先送り
+- PC の設定・フォルダーの変更はなし。DESIGN v0.12、HANDOFF §24、STATUS に書いた
+- .md の控えは results\（*.<日時>-boxdefer.bak）
