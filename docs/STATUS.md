@@ -320,3 +320,10 @@
 - 実ファイル（確認の接続、本文は読まない）: 最後のホスト civitai-delivery-worker-prod.5ac0637cfd0766c97916cefa3764fbdf.r2.cloudflarestorage.com、Content-Type application/octet-stream、Content-Length 6938325776。
 - 本番2回目の前に、1回目（トークンなし、401）の blocked 1件を手で消した（HANDOFF 2026-12-10 §11）。今は blocked なし、streaks はすべて 0。
 - 残り: 起動用 .bat、新しいモデルで1枚生成（comfy_generate）、環境が原因の失敗を blocked に入れない仕組みを作るかどうか、quarantine の元ファイルを消す L1 手順、SPEC v2.1 のイベント表（次の版上げで直す）。
+
+## 2026-12-10 起動用 .bat と、新しいモデルで1枚生成
+- 起動: デスクトップの companion_start.bat（workspace の外、ASCII、CRLF、秘密なし）。Ollama 11435 は確かめるだけ（サインイン時に自動起動）。ComfyUI（ポータブル版）は --listen 127.0.0.1 --port 8188 --disable-auto-launch で起動し、続けてサーバー（8770）を起動、最後にブラウザで画面を開く。全文は HANDOFF 2026-12-10 §13。
+- 待ち受け: 8188=127.0.0.1、8770=127.0.0.1、11435=127.0.0.1（いずれも 127.0.0.1 のみ）。
+- 生成: 会話から「アニメ風の女の子を1枚」→ comfy_generate が sdxl_animagine-xl-v3-1_v403131.safetensors で描いた。B:\outputs\images\img_20261210-205527_1343165391.png（PNG 832 x 1216、1640393 バイト）。
+- これで「探す → 落とす → 検査 → 2回目の承認 → 入れる → 描く」が本物でつながった。
+- 残り: 環境が原因の失敗を blocked に入れない仕組みを作るかどうか（HANDOFF §11）、quarantine の元ファイルを消す L1 手順、SPEC v2.1 のイベント表（次の版上げで直す）。
