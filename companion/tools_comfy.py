@@ -316,6 +316,7 @@ NAME_LINES = {  # fixed lines (12-09). Built by the head, never by the LLM.
 TOKEN_HOST = "civitai.com"
 TOKEN_RX = re.compile(r"[A-Za-z0-9_-]{20,128}")
 TOKEN_MAX_FILE = 1024
+ENV_ERRORS = ("no_token", "token_bad", "fetch_auth_required")  # R2c-3c-5: the setup's fault, not the args'. Not blocked
 FAIL_LINES = {  # R2c-3c-4: fixed lines for failures the user can fix
     "fetch_auth_required": "Civitai にログインが必要みたい…トークンを確かめてね。",
     "fetch_not_found": "そのモデルのファイルが見つからなかったよ…",
@@ -567,6 +568,7 @@ def make_tools(cfg, fetch=None, client=None, download=None, verify=None, install
             "name_check": dl.name_check,
             "finish_line": dl.finish_line,
             "start_line": START_LINE,
+            "env_errors": ENV_ERRORS,
             "background": True,
             "run": dl.run,
         },

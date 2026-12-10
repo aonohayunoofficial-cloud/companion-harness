@@ -76,6 +76,12 @@
 
 Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除外の正は `A:\workspace\.gitignore` と `harness\.gitignore`。
 
+追記（v0.5、2026-12-10）:
+- A:\secrets\ : Civitai のトークン（civitai_token.txt）。AgentUser だけが読める。paths.yaml には載せない（載っていない場所はツールから読み書きとも拒否）。読むのは頭のコード（head.yaml comfy.civitai_token_file）だけ。
+- B:\backup\<yyyyMMdd-HHmm>\ : inventory.json を最初に書き換える前の控え（頭が作る、head_only）。B:\backup\manual-<yyyyMMdd-HHmm>\ は人が手で直したときの控え。
+- inventory.json は配列（1件目は初期化の記録をそのまま残す）。
+- 起動用 C:\Users\AgentUser\Desktop\companion_start.bat（workspace の外）。全文は HANDOFF 2026-12-10 §13。
+
 ## 5. ずれの裁定
 
 | # | ずれ | 裁定 | いつ直すか |
@@ -124,3 +130,4 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 | v0.2 | 2026-12-07 | R0 の結果を反映。文書の置き場所、議事録の新旧、実機に合わせた置き場所の表、ずれ D1〜D14 |
 | v0.3 | 2026-12-08 | R1 完了。ポート 8770 を確定、ずれ D15 を追加 |
 | v0.4 | 2026-12-08 | R2b 完了。§1 の文書の状態を更新（AGENT-002 v2.1）、§2 の companion の記述を更新 |
+| v0.5 | 2026-12-10 | R2c-3c 完了（ダウンロード・検査・2回承認・格納・inventory.json）。§4 に A:\secrets\、B:\backup の使い方、起動用 .bat を追記 |

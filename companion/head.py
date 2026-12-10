@@ -384,7 +384,9 @@ class Head:
                             done=0, total=args.get("size_bytes"))])
 
     def _finish_background(self, name: str, h: str, info: dict, job: str, res) -> list:
-        """Runs under the server lock. Cancel is not a failure (no block, no streak)."""
+        """Runs under the server lock. Cancel is not a failure (no block, no streak).
+        R2c-3c-5: the tool's env_errors (setup problems such as a missing token) are failures,
+        but they are not blocked and do not count toward the streak."""
         self.bg = None
         self.bg_cancel = None
         entry = self.tools[name]
@@ -395,6 +397,7 @@ class Head:
         if err is not None and not SAFE_ERROR.fullmatch(err):
             err = "external_error"
         cancelled = err == "fetch_cancelled"
+        env_err = err in (entry.get("env_errors") or ())  # R2c-3c-5: not the args' fault
         stage = entry.get("stage") or "download"
         if stage == "install":
             status = "installed" if ok else "install_failed"
@@ -405,7 +408,8 @@ class Head:
             self.state["done_steps"] = (self.state["done_steps"]
                                         + [{"tool": name, "args_hash": h}])[-DONE_STEPS_MAX:]
         elif not cancelled:
-            self.gate.failures.record(name, h, False)
+            if not env_err:
+                self.gate.failures.record(name, h, False)
             self.state["recent_failures"] = (self.state["recent_failures"]
                                              + [{"tool": name, "args_hash": h, "error": err}])[-RECENT_FAILURES_MAX:]
         dl = dict(self.state.get("download") or {})

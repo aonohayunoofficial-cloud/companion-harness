@@ -327,3 +327,9 @@
 - 生成: 会話から「アニメ風の女の子を1枚」→ comfy_generate が sdxl_animagine-xl-v3-1_v403131.safetensors で描いた。B:\outputs\images\img_20261210-205527_1343165391.png（PNG 832 x 1216、1640393 バイト）。
 - これで「探す → 落とす → 検査 → 2回目の承認 → 入れる → 描く」が本物でつながった。
 - 残り: 環境が原因の失敗を blocked に入れない仕組みを作るかどうか（HANDOFF §11）、quarantine の元ファイルを消す L1 手順、SPEC v2.1 のイベント表（次の版上げで直す）。
+
+## 2026-12-10 R2c-3c-5 環境が原因の失敗は blocked に入れない
+- 背景: 本番1回目の失敗（トークンなし、401）で blocked に入り、同じ版を落とすために手で消す必要があった（HANDOFF 2026-12-10 §11）。
+- tools_comfy.ENV_ERRORS = no_token, token_bad, fetch_auth_required。comfy_download_model だけが env_errors として宣言する。頭（_finish_background）は、宣言された失敗を blocked に入れず、streaks も増やさない（3回続いても L2 に上がらない）。recent_failures には残し、台詞は FAIL_LINES。
+- 変えていないもの: fetch_not_found（404）は今までどおり blocked。fetch_network / fetch_timeout / fetch_too_slow も今までどおり（扱いを変えるなら ENV_ERRORS に足す）。中止（fetch_cancelled）は前から失敗に数えない。
+- テスト 286（tests\test_r2c3c5.py 6 本、実際の通信なし）。

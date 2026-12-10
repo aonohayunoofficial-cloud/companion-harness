@@ -127,3 +127,10 @@ CSV: A:\workspace\results\comfy_cold_warm.csv
 - dst: B:\backup\20261207-2109
 - src: A:\workspace (excl downloads, tools) / A:\state / A:\logs / A:\memory / A:\inventory.json
 - total: 0.13 GB
+
+## 2026-12-10 21:06  R2c-3c で増えたもの（まとめて記録）
+- A:\secrets\civitai_token.txt を作った（32 文字、ASCII）。権限は継承なしで AgentUser:(R) のみ。持ち主は AgentUser。
+- A:\state\failures.json を、サーバーを止めた状態で手で直した（blocked の1件を消し、streaks.comfy_download_model を 0 に）。控えは B:\backup\manual-20261210-2036\failures.json。理由は HANDOFF 2026-12-10 §11。
+- B:\backup\20261210-2041\inventory.json は、頭が inventory.json を配列にする前に作った控え（元の sha256 と一致を確認済み）。
+- C:\Users\AgentUser\Desktop\companion_start.bat を作った（1855 バイト、ASCII、CRLF）。全文は HANDOFF 2026-12-10 §13。
+- B:\quarantine\civitai_403131.safetensors（6,938,325,776 バイト）が残っている。消すのは後で作る L1 の手順で行う。
