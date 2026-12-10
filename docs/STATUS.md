@@ -376,3 +376,12 @@
 - テスト：test_r2c3c7.py を新規17本、test_tools_comfy.py のツール一覧を7つに。合計 316 本 OK（8.583s）
 - 本番確認はしていない：今の本番の記録は installed で、対象がないため。テストだけで確かめた
 - やらないこと：current.json に記録がない古いファイル（記録は最後の1件だけ）。今の B:\quarantine にはない
+
+## 2026-12-10 GPT-SoVITS 9880 の調査（表示だけ、コード変更なし）
+- DESIGN §7 の残り3つの1つ目。A:\workspace\tools\GPT-SoVITS を読むだけで調べた（git では無視、paths.yaml では TOOLS = L1）。9871〜9880 はどれも待ち受けていない
+- API は api_v2.py を使う：-a の既定 127.0.0.1、-p 9880、-c GPT_SoVITS/configs/tts_infer.yaml。api.py は -a の既定が 0.0.0.0 なので使わない
+- config.py のポート：9871 subfix、9872 推論TTS、9873 UVR5、9874 WebUI 本体、9880 API。DESIGN §3 に 9871〜9873 を足した
+- API は yaml の custom 節（cuda、is_half、v2ProPlus）を読む。重みはそろっている。参照音声 ref_ja_aivis_888753760.wav は 7.44 秒で 3〜10 秒の制限に入る
+- TTS.py は save_configs を6か所で呼ぶので、試験で tts_infer.yaml が書き換わるかもしれない。基準の sha256 は HANDOFF §21。試験の前に results\ に控える
+- 決め事の案（DESIGN §7、v0.9）：手で起動、127.0.0.1 だけ、companion_start.bat と頭のツールには入れない、試験後に止める
+- 次：試験1回（/tts で WAV が返るか）

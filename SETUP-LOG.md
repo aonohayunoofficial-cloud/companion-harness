@@ -152,3 +152,8 @@ CSV: A:\workspace\results\comfy_cold_warm.csv
 ## 2026-12-10 21:49 R2c-3c-7 入れていないダウンロードを消す（コードのみ）
 - A:\workspace\companion に R2c-3c-7 のパッチ（head.py、tools_comfy.py、console.html、config\head.yaml、tests\test_tools_comfy.py、新規 tests\test_r2c3c7.py）。テスト 316 本 OK。記録は results\r2c3c7_tests_20261210.txt
 - PC の設定・フォルダーの変更はなし。.md の控えは results\（*.<日時>-r2c3c7.bak）
+
+## 2026-12-10 22:07 GPT-SoVITS の調査（表示だけ）
+- A:\workspace\tools\GPT-SoVITS を読むだけで調べた。PC の設定・フォルダーの変更はなし。9871〜9880 の待ち受けはなし
+- tts_infer.yaml の基準：2486 バイト、更新 2026-10-05 16:05:51、sha256 F279B97341E531255B6FABC664A9ED3ACED4247E40136D8F00E2DADA4BC6009F（試験で書き換わったら比べる）
+- .md の控えは results\（*.<日時>-sovits.bak）
