@@ -597,6 +597,107 @@ class CleanTool:
         return "隔離フォルダーを片付けられなかった…（%s）" % (res.get("error") or "unknown")
 
 
+DISCARD_SLACK = 1 << 20  # same slack as the download (expected size + 1 MiB)
+
+
+def _plain_size(path):
+    """R2c-3c-7: (None, size) for a plain file with no link in the chain, else (reason word, None)."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return "missing", None
+    except (OSError, ValueError):
+        return "io", None
+    if not stat.S_ISREG(st.st_mode) or getattr(st, "st_file_attributes", 0) & REPARSE:
+        return "not_plain", None
+    try:
+        if mi._chain_has_link(path):
+            return "link", None
+    except OSError:
+        return "io", None
+    return None, st.st_size
+
+
+class DiscardTool:
+    """comfy_discard_download (R2c-3c-7). L1. No arguments from the LLM.
+    Deletes civitai_<version>.safetensors in the quarantine folder when the last download was not installed:
+    status downloaded / install_failed (second approval refused or timed out, or the copy failed),
+    or failed with verify_* (sha256 matched, the header check failed).
+    Checked twice like CleanTool. The head marks the record discarded (download_update)."""
+
+    def __init__(self, cfg, remove=None):
+        self.remove = remove or os.remove
+
+    @staticmethod
+    def _check(target, lo, hi):
+        why, size = _plain_size(target)
+        if why == "missing":
+            return "nothing_to_discard", None
+        if why:
+            return "discard_" + why, None
+        if not lo <= size <= hi:
+            return "discard_size_mismatch", None
+        return None, size
+
+    def prepare(self, args, state):
+        dl = state.get("download") if isinstance(state, dict) else None
+        if not isinstance(dl, dict):
+            return {"error": "nothing_to_discard"}
+        st, err = dl.get("status"), dl.get("error")
+        if st in ("downloaded", "install_failed"):
+            why, n, exact = "not_installed", dl.get("bytes"), True
+        elif st == "failed" and isinstance(err, str) and err.startswith("verify_"):
+            why, n, exact = "verify_failed", dl.get("size_bytes"), False
+        else:
+            return {"error": "nothing_to_discard"}
+        vid = dl.get("version_id")
+        try:
+            qname = md.quarantine_name(vid)
+        except md.DownloadError:
+            return {"error": "bad_download_state"}
+        if type(n) is not int or n <= 0 or (exact and dl.get("file") != qname):
+            return {"error": "bad_download_state"}
+        q = args.get("q_dir")
+        if not isinstance(q, str) or not q:
+            return {"error": "no_dir"}
+        slack = 0 if exact else DISCARD_SLACK
+        lo, hi = max(1, n - slack), n + slack
+        target = os.path.join(q, qname)
+        e, _ = self._check(target, lo, hi)
+        if e:
+            return {"error": e}
+        name = dl.get("name") if mi.name_ok(dl.get("name")) else None
+        gb = round(n / CLEAN_GB, 1)
+        if why == "not_installed":
+            line = ("まだ checkpoints に入れていない「%s」（%.1f GB）を隔離フォルダーから消していい？"
+                    "使いたくなったら、もう一度ダウンロードからだよ。" % (name or qname, gb))
+        else:
+            line = "検査で落ちた「%s」（%.1f GB）を隔離フォルダーから消していい？" % (qname, gb)
+        new = {"target": target, "lo": lo, "hi": hi, "version_id": vid}
+        card = {"kind": "download_discard", "file": qname, "name": name, "size_gb": gb, "why": why, "line": line}
+        return {"args": new, "card": card}
+
+    def run(self, args):
+        target, lo, hi, vid = args.get("target"), args.get("lo"), args.get("hi"), args.get("version_id")
+        if not isinstance(target, str) or type(lo) is not int or type(hi) is not int or type(vid) is not int:
+            return {"result": "error", "error": "bad_args"}
+        e, size = self._check(target, lo, hi)  # again, right before deleting
+        if e:
+            return {"result": "error", "error": e}
+        try:
+            self.remove(target)
+        except OSError:
+            return {"result": "error", "error": "discard_remove_failed"}
+        return {"result": "ok", "freed_bytes": size,
+                "download_update": {"status": "discarded", "version_id": vid}}
+
+    @staticmethod
+    def done_line(res):
+        if res.get("result") == "ok":
+            return "ダウンロードしたファイルを消したよ！（%.1f GB 空いた）" % ((res.get("freed_bytes") or 0) / CLEAN_GB)
+        return "ファイルを消せなかった…（%s）" % (res.get("error") or "unknown")
+
+
 def make_tools(cfg, fetch=None, client=None, download=None, verify=None, install=None):
     c = cfg.get("comfy") or {}
     search = SearchTool(cfg, fetch)
@@ -604,6 +705,7 @@ def make_tools(cfg, fetch=None, client=None, download=None, verify=None, install
     dl = DownloadTool(cfg, search, download, verify)
     inst = InstallTool(cfg, install)
     clean = CleanTool(cfg)
+    discard = DiscardTool(cfg)
     tools = {
         "comfy_list_models": {
             "decl": {"name": "comfy_list_models", "level": "L0", "writes": [], "external": False,
@@ -677,6 +779,7 @@ def make_tools(cfg, fetch=None, client=None, download=None, verify=None, install
             "prepare_state": True,
             "single_pending": True,
             "stage": "install",
+            "conflicts": ("comfy_discard_download",),
             "start_line": INSTALL_START_LINE,
             "finish_line": inst.finish_line,
             "background": True,
@@ -695,6 +798,23 @@ def make_tools(cfg, fetch=None, client=None, download=None, verify=None, install
             "single_pending": True,
             "done_line": clean.done_line,
             "run": clean.run,
+        },
+        "comfy_discard_download": {
+            "decl": {"name": "comfy_discard_download", "level": "L1", "writes": ["QUARANTINE"],
+                     "external": False, "path_args": {"target": "delete"}},
+            "description": ("Delete the file of the last downloaded model that was NOT installed "
+                            "(the user refused the second approval, the copy failed, or the file failed the check) "
+                            "from the quarantine folder. No arguments. The user approves it on a card on the screen. "
+                            "For a model that is already installed, use comfy_clean_quarantine instead."),
+            "parameters": {"type": "object", "properties": {}, "required": []},
+            "fixed_args": {"q_dir": c.get("quarantine_dir")},
+            "prepare": discard.prepare,
+            "prepare_state": True,
+            "single_pending": True,
+            "conflicts": ("comfy_install_model",),
+            "download_update": ("discarded",),
+            "done_line": discard.done_line,
+            "run": discard.run,
         },
     }
     enabled = cfg.get("tools")

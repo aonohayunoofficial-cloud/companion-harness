@@ -148,3 +148,7 @@ CSV: A:\workspace\results\comfy_cold_warm.csv
 ## 2026-12-10 21:34 文書だけ：SPEC-AGENT-002 v2.2、DESIGN v0.7
 - PC の設定・フォルダーの変更はなし。docs\specs\ の SPEC-AGENT-002 v2.1 を docs\archive\ に移し、v2.2 を docs\specs\ に置いた
 - .md の控えは results\（*.<日時>-v22.bak）
+
+## 2026-12-10 21:49 R2c-3c-7 入れていないダウンロードを消す（コードのみ）
+- A:\workspace\companion に R2c-3c-7 のパッチ（head.py、tools_comfy.py、console.html、config\head.yaml、tests\test_tools_comfy.py、新規 tests\test_r2c3c7.py）。テスト 316 本 OK。記録は results\r2c3c7_tests_20261210.txt
+- PC の設定・フォルダーの変更はなし。.md の控えは results\（*.<日時>-r2c3c7.bak）

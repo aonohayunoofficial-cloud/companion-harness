@@ -362,3 +362,17 @@
 - DESIGN を v0.7 にした：冒頭の版の行（v0.4 のままだった）、§1 の表、§8 に v0.6・v0.7 の行、§7 に「断ったまま残ったダウンロードの片付け」
 - DESIGN §7 の未決で R2c-3c で済になったものはない（司令塔モデルは R3。GPT-SoVITS 9880、話しかける条件、段ボールの中身一覧は手つかず）
 - コードの変更はなし（テスト 299 のまま）
+
+## 2026-12-10 R2c-3c-7 入れていないダウンロードを消す（comfy_discard_download、L1）
+- 新ツール comfy_discard_download（L1、LLM の引数なし、prepare_state、single_pending、裏スレッドなし）。B:\quarantine の civitai_<版番号>.safetensors だけを消す。3c-6 の comfy_clean_quarantine（installed 用）は変えていない
+- 対象は current.json の download が次のどちらかのとき：status が downloaded / install_failed（2回目の承認を断った・時間切れ・コピー失敗。大きさは bytes とぴったり一致）、または status が failed で error が verify_ で始まる（sha256 は合ったがヘッダー検査で落ちた。正確なバイト数がないので size_bytes ±1 MiB、ダウンロードと同じ幅）
+- 門には target（delete、QUARANTINE は L1）だけを渡す。判定は L1 承認。消す前の確認は2回（カードを出すときと承認直後）：ふつうのファイル、途中にリンクなし、大きさ
+- 消したあと、頭が download.status を discarded にする（discarded_at も）。ツールは download_update で頼むだけで、状態ファイルは頭だけが書く。版番号が記録と同じで、status が downloaded / install_failed / failed のときだけ書き換える（カードのあとで別のモデルを落とし始めていたら触らない）
+- comfy_install_model と comfy_discard_download のカードは同時に出さない（conflicts）。後から頼んだほうは other_pending
+- 理由語：nothing_to_discard、bad_download_state、no_dir、discard_size_mismatch / discard_not_plain / discard_link / discard_io、discard_remove_failed、bad_args。失敗はふつうの失敗（blocked に入る）
+- 台詞（頭が決めた文）：カード「まだ checkpoints に入れていない「名前」（x.x GB）を隔離フォルダーから消していい？使いたくなったら、もう一度ダウンロードからだよ。」／検査で落ちたとき「検査で落ちた「civitai_…」（x.x GB）を隔離フォルダーから消していい？」、終わり「ダウンロードしたファイルを消したよ！（x.x GB 空いた）」
+- head.py の変更は2か所：conflicts の判定と、done_line のあとの download_update の反映（_apply_download_update）
+- SPEC v2.2 の SPEC-EVT-004 に download_discard の行を足した（同じ日の追記）
+- テスト：test_r2c3c7.py を新規17本、test_tools_comfy.py のツール一覧を7つに。合計 316 本 OK（8.583s）
+- 本番確認はしていない：今の本番の記録は installed で、対象がないため。テストだけで確かめた
+- やらないこと：current.json に記録がない古いファイル（記録は最後の1件だけ）。今の B:\quarantine にはない

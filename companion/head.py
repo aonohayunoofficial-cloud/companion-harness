@@ -268,6 +268,10 @@ class Head:
             if entry.get("single_pending") and any(r["tool"] == name for r in self.approvals.pending.values()):
                 self.log_event("tool", tool=name, result="error", error="already_pending")
                 return {"result": "error", "error": "already_pending"}, [], False
+            other = entry.get("conflicts") or ()  # R2c-3c-7: install and discard of the same file
+            if other and any(r["tool"] in other for r in self.approvals.pending.values()):
+                self.log_event("tool", tool=name, result="error", error="other_pending")
+                return {"result": "error", "error": "other_pending"}, [], False
             prep = entry.get("prepare")
             if prep is not None:  # R2c-3c-2: candidate id -> numbers, card for the screen
                 try:
@@ -313,6 +317,7 @@ class Head:
             res = {"result": "error", "error": "bad tool result"}
         res = dict(res)
         screen = res.pop("screen", None)  # for the body only, never for the LLM
+        upd = res.pop("download_update", None)  # R2c-3c-7: the head writes state, not the tool
         ok = res.get("result") == "ok"
         if not ok and entry["decl"].get("external") and not SAFE_ERROR.fullmatch(str(res.get("error"))):
             res["error"] = "external_error"
@@ -326,10 +331,25 @@ class Head:
                                                  "error": res.get("error")}])[-RECENT_FAILURES_MAX:]
         self.log_event("tool", result="ok" if ok else "error",
                        error=None if ok else res.get("error"), **info)
+        if ok and isinstance(upd, dict) and entry.get("download_update"):
+            self._apply_download_update(upd, entry["download_update"])
         evs = []
         if ok and isinstance(screen, dict):
             evs.append(self.event("screen", **{k: v for k, v in screen.items() if k not in ("type", "ts")}))
         return res, evs
+
+    def _apply_download_update(self, upd: dict, allowed) -> None:
+        """R2c-3c-7: a tool asks the head to change the download record. Same version only."""
+        dl = self.state.get("download")
+        st, vid = upd.get("status"), upd.get("version_id")
+        if (isinstance(dl, dict) and st in allowed and type(vid) is int and dl.get("version_id") == vid
+                and dl.get("status") in ("downloaded", "install_failed", "failed")):
+            dl = dict(dl)
+            dl.update({"status": st, st + "_at": self.clock().isoformat(timespec="seconds")})
+            self.state["download"] = dl
+            self.log_event("download", result=st, version_id=vid)
+        else:
+            self.log_event("download", result="update_skipped", version_id=vid)
 
     def _release_llm(self) -> bool:
         """SPEC-VRAM-001: the LLM leaves VRAM before a GPU job. It reloads on the next chat."""

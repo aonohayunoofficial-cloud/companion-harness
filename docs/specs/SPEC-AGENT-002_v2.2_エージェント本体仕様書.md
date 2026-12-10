@@ -45,6 +45,7 @@
 - approval_request の card の種類と項目を書いた（SPEC-EVT-004）
 - 項目の出どころ: companion\head.py、tools_comfy.py、console.html（コミット 065b3e1 の時点）。server.py が自分で作るイベントの項目は、この版では確かめていない
 - 変えたのは §0（冒頭の版と前版、この 0.4）・§11・§15.2 の1行だけ。それ以外は v2.1 のまま
+- 同じ日の追記（R2c-3c-7）: SPEC-EVT-004 に download_discard の行を足した。イベントの種類と項目は変わらない（current.json の download.status に discarded が増えたが、これはイベントではない）
 
 ## 1. 役割分担
 
@@ -411,6 +412,7 @@ SPEC-LOG-001 を頭の実装として具体化する。
 | model_download | comfy_download_model（1回目の承認） | original、proposed、base、size_gb、commercial、credit_required、modify_ok、line、ask_line | 承認・拒否・任意 |
 | model_install | ダウンロードと検査が通ったあと頭が出す。comfy_install_model でも出る（2回目の承認） | proposed、size_gb、sha256_ok、tensors、dtypes、base、commercial、credit_required、modify_ok、disk_after_pct、line | 承認・拒否 |
 | quarantine_clean | comfy_clean_quarantine | file、keep、size_gb、line | 承認・拒否 |
+| download_discard | comfy_discard_download（checkpoints に入れていないダウンロードを消す、R2c-3c-7） | file、name、size_gb、why（not_installed / verify_failed）、line | 承認・拒否 |
 
 - card は体だけに見せる。LLM に返すのは pending_approval と approval_id だけ
 - line と ask_line は頭が決まった文で組み立てる。LLM には作らせない

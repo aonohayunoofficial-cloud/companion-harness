@@ -19,7 +19,7 @@ llm:
   timeout_s: 300
 
 # R2c-3a: tools the LLM can call (besides confirm_with_user / cannot_do)
-tools: [comfy_list_models, comfy_search_models, comfy_generate, comfy_download_model, comfy_install_model, comfy_clean_quarantine]
+tools: [comfy_list_models, comfy_search_models, comfy_generate, comfy_download_model, comfy_install_model, comfy_clean_quarantine, comfy_discard_download]
 comfy:
   checkpoints_dir: 'A:\ComfyUI\ComfyUI\models\checkpoints'
   search_limit: 3            # candidates shown at once
