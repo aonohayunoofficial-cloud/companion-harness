@@ -505,12 +505,105 @@ class InstallTool:
         return "checkpoints に入れられなかった…（%s）" % (dl.get("install_error") or "unknown")
 
 
+CLEAN_GB = 1024 ** 3
+
+
+def _plain_file(path, size):
+    """R2c-3c-6: None when path is a plain file (no link in the chain) of this size, else a reason word."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return "missing"
+    except (OSError, ValueError):
+        return "io"
+    if not stat.S_ISREG(st.st_mode) or getattr(st, "st_file_attributes", 0) & REPARSE:
+        return "not_plain"
+    try:
+        if mi._chain_has_link(path):
+            return "link"
+    except OSError:
+        return "io"
+    if st.st_size != size:
+        return "size_mismatch"
+    return None
+
+
+class CleanTool:
+    """comfy_clean_quarantine (R2c-3c-6). L1. No arguments from the LLM.
+    Deletes only civitai_<version>.safetensors in the quarantine folder, and only when current.json
+    says that download is installed and the copy in checkpoints is still there with the same size.
+    Checked twice: when the card is made and right before deleting. sha256 is not computed again."""
+
+    def __init__(self, cfg, remove=None):
+        self.remove = remove or os.remove
+
+    @staticmethod
+    def _check(target, keep, n):
+        why = _plain_file(target, n)
+        if why == "missing":
+            return "nothing_to_clean"
+        if why:
+            return "clean_" + why
+        why = _plain_file(keep, n)
+        if why:
+            return "keep_" + why
+        return None
+
+    def prepare(self, args, state):
+        dl = state.get("download") if isinstance(state, dict) else None
+        if not isinstance(dl, dict) or dl.get("status") != "installed":
+            return {"error": "nothing_to_clean"}
+        name, vid, n = dl.get("name"), dl.get("version_id"), dl.get("bytes")
+        try:
+            qname = md.quarantine_name(vid)
+        except md.DownloadError:
+            return {"error": "bad_download_state"}
+        if dl.get("file") != qname or not mi.name_ok(name) or type(n) is not int or n <= 0:
+            return {"error": "bad_download_state"}
+        q, ck = args.get("q_dir"), args.get("ck_dir")
+        if not isinstance(q, str) or not isinstance(ck, str) or not q or not ck:
+            return {"error": "no_dir"}
+        target, keep = os.path.join(q, qname), os.path.join(ck, name)
+        p = dl.get("path")
+        if not isinstance(p, str) or os.path.normcase(os.path.normpath(p)) != os.path.normcase(os.path.normpath(keep)):
+            return {"error": "bad_download_state"}
+        why = self._check(target, keep, n)
+        if why:
+            return {"error": why}
+        gb = round(n / CLEAN_GB, 1)
+        new = {"target": target, "keep": keep, "size_bytes": n, "version_id": vid}
+        card = {"kind": "quarantine_clean", "file": qname, "keep": name, "size_gb": gb,
+                "line": "隔離フォルダーの「%s」（%.1f GB）を消していい？checkpoints の「%s」はそのまま残るよ。"
+                        % (qname, gb, name)}
+        return {"args": new, "card": card}
+
+    def run(self, args):
+        target, keep, n = args.get("target"), args.get("keep"), args.get("size_bytes")
+        if not isinstance(target, str) or not isinstance(keep, str) or type(n) is not int:
+            return {"result": "error", "error": "bad_args"}
+        why = self._check(target, keep, n)  # again, right before deleting
+        if why:
+            return {"result": "error", "error": why}
+        try:
+            self.remove(target)
+        except OSError:
+            return {"result": "error", "error": "clean_remove_failed"}
+        return {"result": "ok", "freed_bytes": n}
+
+    @staticmethod
+    def done_line(res):
+        if res.get("result") == "ok":
+            return "隔離フォルダーを片付けたよ！（%.1f GB 空いた）" % ((res.get("freed_bytes") or 0) / CLEAN_GB)
+        return "隔離フォルダーを片付けられなかった…（%s）" % (res.get("error") or "unknown")
+
+
 def make_tools(cfg, fetch=None, client=None, download=None, verify=None, install=None):
     c = cfg.get("comfy") or {}
     search = SearchTool(cfg, fetch)
     gen = GenerateTool(cfg, client=client)
     dl = DownloadTool(cfg, search, download, verify)
     inst = InstallTool(cfg, install)
+    clean = CleanTool(cfg)
     tools = {
         "comfy_list_models": {
             "decl": {"name": "comfy_list_models", "level": "L0", "writes": [], "external": False,
@@ -588,6 +681,20 @@ def make_tools(cfg, fetch=None, client=None, download=None, verify=None, install
             "finish_line": inst.finish_line,
             "background": True,
             "run": inst.run,
+        },
+        "comfy_clean_quarantine": {
+            "decl": {"name": "comfy_clean_quarantine", "level": "L1", "writes": ["QUARANTINE"],
+                     "external": False, "path_args": {"target": "delete", "keep": "read"}},
+            "description": ("Delete the leftover file of the last installed model from the quarantine folder "
+                            "to free disk space. No arguments. The installed model in checkpoints is kept. "
+                            "The user approves it on a card on the screen."),
+            "parameters": {"type": "object", "properties": {}, "required": []},
+            "fixed_args": {"q_dir": c.get("quarantine_dir"), "ck_dir": c.get("checkpoints_dir")},
+            "prepare": clean.prepare,
+            "prepare_state": True,
+            "single_pending": True,
+            "done_line": clean.done_line,
+            "run": clean.run,
         },
     }
     enabled = cfg.get("tools")

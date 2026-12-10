@@ -131,3 +131,10 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 | v0.3 | 2026-12-08 | R1 完了。ポート 8770 を確定、ずれ D15 を追加 |
 | v0.4 | 2026-12-08 | R2b 完了。§1 の文書の状態を更新（AGENT-002 v2.1）、§2 の companion の記述を更新 |
 | v0.5 | 2026-12-10 | R2c-3c 完了（ダウンロード・検査・2回承認・格納・inventory.json）。§4 に A:\secrets\、B:\backup の使い方、起動用 .bat を追記 |
+
+## v0.6 追記（2026-12-10）R2c-3c-6 隔離フォルダーの片付け
+- 隔離フォルダー（B:\quarantine）の削除は L1。消せるのは頭が自分で作った名前（civitai_<版番号>.safetensors）だけで、current.json で installed になり、checkpoints に同じ大きさのコピーがあるときだけ（comfy_clean_quarantine、LLM の引数なし）。
+- 消す前の確認は、カードを出すときと承認直後の2回。sha256 は格納時の照合を使い、計算し直さない。
+- 頭が作った名前以外（OllamaSetup.exe など）は、頭からは消さない。
+- 承認後の台詞は頭が決めた文（done_line）。LLM には作らせない。
+- 削除はごみ箱を通らない。

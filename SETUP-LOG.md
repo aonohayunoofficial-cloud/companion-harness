@@ -134,3 +134,8 @@ CSV: A:\workspace\results\comfy_cold_warm.csv
 - B:\backup\20261210-2041\inventory.json は、頭が inventory.json を配列にする前に作った控え（元の sha256 と一致を確認済み）。
 - C:\Users\AgentUser\Desktop\companion_start.bat を作った（1855 バイト、ASCII、CRLF）。全文は HANDOFF 2026-12-10 §13。
 - B:\quarantine\civitai_403131.safetensors（6,938,325,776 バイト）が残っている。消すのは後で作る L1 の手順で行う。
+
+## 2026-12-10 21:20 R2c-3c-6 隔離フォルダーの片付け（コードのみ）
+- A:\workspace\companion に R2c-3c-6 のパッチ（head.py、tools_comfy.py、console.html、config\head.yaml、tests\test_tools_comfy.py、新規 tests\test_r2c3c6.py）。テスト 299 本 OK。記録は results\r2c3c6_tests_20261210.txt。
+- PC の設定・フォルダーの変更はなし。B:\quarantine の civitai_403131.safetensors はまだ残っている（本番確認で消す予定）。
+- .md の控えは results\ に（*.<日時>-r2c3c6.bak）。

@@ -333,3 +333,17 @@
 - tools_comfy.ENV_ERRORS = no_token, token_bad, fetch_auth_required。comfy_download_model だけが env_errors として宣言する。頭（_finish_background）は、宣言された失敗を blocked に入れず、streaks も増やさない（3回続いても L2 に上がらない）。recent_failures には残し、台詞は FAIL_LINES。
 - 変えていないもの: fetch_not_found（404）は今までどおり blocked。fetch_network / fetch_timeout / fetch_too_slow も今までどおり（扱いを変えるなら ENV_ERRORS に足す）。中止（fetch_cancelled）は前から失敗に数えない。
 - テスト 286（tests\test_r2c3c5.py 6 本、実際の通信なし）。
+
+## 2026-12-10 R2c-3c-6 隔離フォルダーの片付け（comfy_clean_quarantine、L1）
+- 新ツール comfy_clean_quarantine（L1、LLM の引数なし、prepare_state、single_pending、裏スレッドなし）。B:\quarantine の civitai_<版番号>.safetensors だけを消す。対象は current.json の download が status=installed、file=civitai_<版番号>.safetensors、path が checkpoints の <name> と一致するときだけ。
+- 門には target（delete。QUARANTINE は L1、delete_min_level も L1）と keep（read、checkpoints 側）を渡す。判定は L1 承認。
+- 消す前の確認を2回（カードを出すときと、承認直後の run）：両方ともふつうのファイル、途中にリンクなし、大きさが記録の bytes と一致。sha256 は格納時に照合済みなので計算し直さない（6.5GB で数十秒止まるため）。
+- 理由語：nothing_to_clean（対象なし・もう消えている）、bad_download_state、no_dir、clean_size_mismatch / clean_not_plain / clean_link / clean_io、keep_missing / keep_size_mismatch / keep_not_plain / keep_link / keep_io、clean_remove_failed、bad_args。
+- 失敗はふつうの失敗（blocked に入る。env_errors には入れない）。同じ引数でもう一度頼むと repeated_failure で断られる。拒否・時間切れならファイルは残る。OllamaSetup.exe など頭が作った名前以外は対象外。削除はごみ箱を通らない。
+- 台詞（頭が決めた文）：カード「隔離フォルダーの「civitai_…」（x.x GB）を消していい？checkpoints の「…」はそのまま残るよ。」、終わり「隔離フォルダーを片付けたよ！（x.x GB 空いた）」、失敗「隔離フォルダーを片付けられなかった…（理由語）」。
+- head.py の変更は1か所：承認後のふつうのツールに done_line があれば、その決まった台詞を言う（なければ従来どおり「ツール名: 結果」）。
+- イベント表（SPEC §11）に足す：approval_request の card.kind = quarantine_clean（file, keep, size_gb, line）。console.html は addCleanCard（textContent のみ、承認／拒否）。
+- head.yaml の tools に comfy_clean_quarantine を追加。
+- テスト：test_r2c3c6.py を新規13本、test_tools_comfy.py のツール一覧を6つに。合計 299 本 OK（8.481s）。
+- 今回やらないこと：2回目の承認を断って downloaded のまま残ったファイル、検査で落ちたファイル、格納後に自動でカードを出すこと。
+- 次：本番確認1回（companion_start.bat で起動し、会話で「隔離フォルダーを片付けて」）。LLM がツールを呼ばなければ system.md に1行足すかを相談する。

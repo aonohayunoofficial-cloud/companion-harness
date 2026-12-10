@@ -592,8 +592,12 @@ class Head:
                 if res.get("result") == "started" and start:  # 12-09: a fixed line before the job
                     out.append(self.say(text=start, kind="tool_result"))
                 out += evs
-                out.append(self.say(text=rec["tool"] + ": " + str(res.get("result")),
-                                      kind="tool_result"))
+                done = self.tools[rec["tool"]].get("done_line")  # R2c-3c-6: fixed line for a quick job
+                if done and res.get("result") != "started":
+                    text = done(res)
+                else:
+                    text = rec["tool"] + ": " + str(res.get("result"))
+                out.append(self.say(text=text, kind="tool_result"))
         self._save_state()
         return out
 

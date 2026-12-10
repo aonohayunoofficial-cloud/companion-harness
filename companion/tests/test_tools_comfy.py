@@ -154,7 +154,7 @@ class TestList(unittest.TestCase):
 class TestMakeTools(unittest.TestCase):
     def test_filter_and_decl(self):
         all_t = tc.make_tools({"comfy": {"checkpoints_dir": "A:\\x"}})
-        self.assertEqual(sorted(all_t), ["comfy_download_model", "comfy_generate", "comfy_install_model",
+        self.assertEqual(sorted(all_t), ["comfy_clean_quarantine", "comfy_download_model", "comfy_generate", "comfy_install_model",
                                          "comfy_list_models", "comfy_search_models"])
         self.assertEqual(all_t["comfy_list_models"]["fixed_args"], {"dir": "A:\\x"})
         self.assertTrue(all_t["comfy_search_models"]["decl"]["external"])

@@ -168,6 +168,32 @@ function addInstallCard(e) {
   document.getElementById("approvals").appendChild(d);
 }
 
+function addCleanCard(e) {
+  // R2c-3c-6: delete the leftover file in the quarantine folder. textContent only.
+  const c = e.card;
+  const d = document.createElement("div");
+  d.className = "ap";
+  d.id = "ap-" + e.id;
+  const say = document.createElement("div");
+  say.textContent = String(c.line || "");
+  d.appendChild(say);
+  const meta = document.createElement("div");
+  meta.className = "sys";
+  meta.textContent = "消すもの: " + String(c.file) + " (" + String(c.size_gb) + " GB) / 残すもの: " + String(c.keep);
+  d.appendChild(meta);
+  const ex = document.createElement("div");
+  ex.className = "sys expires";
+  if (e.expires) ex.textContent = "（" + e.expires + " まで）";
+  d.appendChild(ex);
+  for (const [label, ok] of [["承認", true], ["拒否", false]]) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => send({ type: "approval_response", id: e.id, approved: ok });
+    d.appendChild(b);
+  }
+  document.getElementById("approvals").appendChild(d);
+}
+
 function addApproval(e) {
   const old = document.getElementById("ap-" + e.id);
   if (old) {
@@ -177,6 +203,7 @@ function addApproval(e) {
   }
   if (e.card && e.card.kind === "model_download") { addDownloadCard(e); return; }
   if (e.card && e.card.kind === "model_install") { addInstallCard(e); return; }
+  if (e.card && e.card.kind === "quarantine_clean") { addCleanCard(e); return; }
   const d = document.createElement("div");
   d.className = "ap";
   d.id = "ap-" + e.id;
