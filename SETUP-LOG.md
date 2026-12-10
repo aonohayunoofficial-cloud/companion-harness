@@ -162,3 +162,7 @@ CSV: A:\workspace\results\comfy_cold_warm.csv
 - A:\workspace\tools\GPT-SoVITS の api_v2.py を手で起動（127.0.0.1:9880）、/tts を1回、Ctrl+C で止めた。待ち受けは残っていない
 - GPT-SoVITS が起動中に tts_infer.yaml を書き換えた（v5dev / v5turbo の節が足された。2486 → 3196 バイト、sha256 07D1350432735D45C956149FE8398841C1048C9F1104A41469D673A543C83563）。戻していない。元は results\tts_infer.yaml.20261211-010243.bak
 - 試験の音声は results\sovits_test_20261211-010403.wav（235564 バイト）。.md の控えは results\（*.<日時>-sovitstest.bak）
+
+## 2026-12-11 01:17 文書だけ：自分から話しかける条件の数値
+- PC の設定・フォルダーの変更はなし。DESIGN v0.11、HANDOFF §23、STATUS に書いた
+- .md の控えは results\（*.<日時>-proactive.bak）
