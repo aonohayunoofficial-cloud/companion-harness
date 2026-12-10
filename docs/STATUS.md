@@ -312,3 +312,11 @@
 - イベント表（SPEC §11）: 新しいイベントはなし（台詞と理由の語だけ）。
 - テスト 280（tests\test_r2c3c4.py 16 本、実際の通信なし）。
 - 残り: 本番確認2回目（実ファイルの Content-Type と転送先ホストを記録する）、起動用 .bat。
+
+## 2026-12-10 R2c-3c 本番確認（本物のモデルで1回通し）・R2c-3c 完了
+- version 403131 を1回目の承認 → 20:39:36〜20:40:55 に B:\quarantine へダウンロード（6,938,325,776 バイト、約79秒、平均約88MB/s）。sha256 一致、ヘッダー検査 tensors 2514（F16 2514）。
+- 2回目の承認 → 20:41:15〜20:41:30 に checkpoints へ格納（約15秒）。名前は承認済みの sdxl_animagine-xl-v3-1_v403131.safetensors。
+- inventory.json: 2件の配列になった（1件目 init はそのまま）。控え B:\backup\20261210-2041\inventory.json は元の sha256 と一致。checkpoints のファイルは bytes と sha256 が記録と一致。
+- 実ファイル（確認の接続、本文は読まない）: 最後のホスト civitai-delivery-worker-prod.5ac0637cfd0766c97916cefa3764fbdf.r2.cloudflarestorage.com、Content-Type application/octet-stream、Content-Length 6938325776。
+- 本番2回目の前に、1回目（トークンなし、401）の blocked 1件を手で消した（HANDOFF 2026-12-10 §11）。今は blocked なし、streaks はすべて 0。
+- 残り: 起動用 .bat、新しいモデルで1枚生成（comfy_generate）、環境が原因の失敗を blocked に入れない仕組みを作るかどうか、quarantine の元ファイルを消す L1 手順、SPEC v2.1 のイベント表（次の版上げで直す）。
