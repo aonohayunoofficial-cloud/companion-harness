@@ -144,3 +144,7 @@ CSV: A:\workspace\results\comfy_cold_warm.csv
 - 本番確認で B:\quarantine\civitai_403131.safetensors（6938325776 バイト）を頭が削除した（L1 承認、ごみ箱は通らない）。checkpoints のコピーは残っている。元のファイルは Civitai の version 403131 から落とし直せる。
 - B:\quarantine の残り：OllamaSetup.exe、python-manager-26.4.msix。
 - コードの変更はなし（065b3e1 のまま）。.md の控えは results\（*.<日時>-r2c3c6run.bak）。
+
+## 2026-12-10 21:34 文書だけ：SPEC-AGENT-002 v2.2、DESIGN v0.7
+- PC の設定・フォルダーの変更はなし。docs\specs\ の SPEC-AGENT-002 v2.1 を docs\archive\ に移し、v2.2 を docs\specs\ に置いた
+- .md の控えは results\（*.<日時>-v22.bak）

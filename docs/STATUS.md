@@ -353,3 +353,12 @@
 - カード（L1）を承認（approval 33165df0）→「隔離フォルダーを片付けたよ！（6.5 GB 空いた）」。「ツール名: ok」の行は出ない（done_line のとおり）。
 - 確認：B:\quarantine は OllamaSetup.exe 1953925384 と python-manager-26.4.msix 100896559 だけ。checkpoints の sdxl_animagine-xl-v3-1_v403131.safetensors は 6938325776 バイトのまま。current.json の download.status は installed のまま。failures.json の blocked は空、streaks はすべて 0（comfy_clean_quarantine: 0）。
 - これで R2c-3c（検索→ダウンロード→検査→2回目承認→格納→inventory→画像生成→隔離の片付け）は全部本番で通った。
+
+## 2026-12-10 SPEC-AGENT-002 v2.2（イベント表の版上げ）と DESIGN v0.7
+- SPEC-AGENT-002 を v2.2 にした（docs\specs\）。v2.1 は docs\archive\ に移した（git mv）
+- §11 の表に approval_extend、download_cancel、progress、screen の4行を足した。type 以外の項目の表（SPEC-EVT-003）と承認カードの表（SPEC-EVT-004、model_download / model_install / quarantine_clean）を足した。§15.2 の「イベントの type 以外の項目を表にすること」を済にした
+- §11 の決まり（表に行を足してから実装する）に対し、R2c-3a〜3c-6 の間は STATUS に書くだけで表への反映が遅れていた。この版で追いついた。これからは、イベントや項目を増やすコミットで SPEC の表も一緒に直す
+- ダウンロードの失敗理由の語はイベントの種類でも項目でもない（say の文と progress の status に入るだけ）ので、表には足していない
+- DESIGN を v0.7 にした：冒頭の版の行（v0.4 のままだった）、§1 の表、§8 に v0.6・v0.7 の行、§7 に「断ったまま残ったダウンロードの片付け」
+- DESIGN §7 の未決で R2c-3c で済になったものはない（司令塔モデルは R3。GPT-SoVITS 9880、話しかける条件、段ボールの中身一覧は手つかず）
+- コードの変更はなし（テスト 299 のまま）
