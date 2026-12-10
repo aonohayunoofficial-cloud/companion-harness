@@ -385,3 +385,11 @@
 - TTS.py は save_configs を6か所で呼ぶので、試験で tts_infer.yaml が書き換わるかもしれない。基準の sha256 は HANDOFF §21。試験の前に results\ に控える
 - 決め事の案（DESIGN §7、v0.9）：手で起動、127.0.0.1 だけ、companion_start.bat と頭のツールには入れない、試験後に止める
 - 次：試験1回（/tts で WAV が返るか）
+
+## 2026-12-11 GPT-SoVITS 9880 の試験（成功、コード変更なし）
+- api_v2.py を手で起動（-a 127.0.0.1 -p 9880 -c GPT_SoVITS/configs/tts_infer.yaml）。127.0.0.1:9880 だけで待ち受けた
+- /tts（POST）に短い日本語を1回送り 200 OK。WAV はモノラル、32000 Hz、16 bit、3.68 秒で、音が聞こえた。Ctrl+C で止め、待ち受けは残っていない
+- GPT-SoVITS が起動中に tts_infer.yaml を書き換えた（v5dev / v5turbo の節を足しただけ、custom は変わらず）。戻さず、新しい基準の sha256 を HANDOFF §22 に書いた
+- DESIGN v0.10：§3 の 9880 を「確認済み」に、§7 の「9880 の確認」を（済）に
+- 頭のツールにも companion_start.bat にも入れていない。頭から声を出す仕組みは別に決める
+- 次：DESIGN §7 の「自分から話しかける条件の数値」
