@@ -31,6 +31,15 @@ class DownloadError(Exception):
         super().__init__(reason)
 
 
+def _fetch_reason(e):
+    """R2c-3c-4: clearer words for the status codes the user can act on."""
+    if e.reason == "http_status" and e.status in (401, 403):
+        return "fetch_auth_required"
+    if e.reason == "http_status" and e.status == 404:
+        return "fetch_not_found"
+    return "fetch_" + e.reason
+
+
 def quarantine_name(version_id):
     if type(version_id) is not int or version_id <= 0:
         raise DownloadError("bad_version_id")
@@ -78,7 +87,7 @@ def download(url, dest_dir, name, expected_sha256, expected_size, *, fetch_to=No
         os.rename(tmp, final)
     except nf.FetchError as e:
         mi._remove_quiet(tmp)
-        raise DownloadError("fetch_" + e.reason) from None
+        raise DownloadError(_fetch_reason(e)) from None
     except OSError:
         mi._remove_quiet(tmp)
         raise DownloadError("io_error") from None

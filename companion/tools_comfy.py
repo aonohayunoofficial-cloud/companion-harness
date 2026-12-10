@@ -11,6 +11,7 @@ import json
 import re
 import secrets
 import shutil
+import stat
 import threading
 import time
 from datetime import datetime
@@ -312,6 +313,40 @@ NAME_LINES = {  # fixed lines (12-09). Built by the head, never by the LLM.
 }
 
 
+TOKEN_HOST = "civitai.com"
+TOKEN_RX = re.compile(r"[A-Za-z0-9_-]{20,128}")
+TOKEN_MAX_FILE = 1024
+FAIL_LINES = {  # R2c-3c-4: fixed lines for failures the user can fix
+    "fetch_auth_required": "Civitai にログインが必要みたい…トークンを確かめてね。",
+    "fetch_not_found": "そのモデルのファイルが見つからなかったよ…",
+    "no_token": "Civitai のトークンが見つからないよ。置き場所を確かめてね。",
+    "token_bad": "Civitai のトークンの形がおかしいみたい。置き直してね。",
+}
+
+
+def read_token(path):
+    """R2c-3c-4: the Civitai token, for the Authorization header only. Never logged or shown."""
+    try:
+        st = os.lstat(path)
+    except (OSError, ValueError, TypeError):
+        raise md.DownloadError("no_token") from None
+    if (not stat.S_ISREG(st.st_mode) or getattr(st, "st_file_attributes", 0) & REPARSE
+            or st.st_size > TOKEN_MAX_FILE):
+        raise md.DownloadError("token_bad")
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(TOKEN_MAX_FILE + 1)
+    except OSError:
+        raise md.DownloadError("no_token") from None
+    try:
+        s = raw.decode("ascii").strip()
+    except UnicodeDecodeError:
+        raise md.DownloadError("token_bad") from None
+    if not TOKEN_RX.fullmatch(s):
+        raise md.DownloadError("token_bad")
+    return s
+
+
 class DownloadTool:
     """comfy_download_model (R2c-3c-2). L1. The LLM gives a candidate id only.
     prepare(): candidate id -> numbers and the fixed URL from the last search, plus the name card.
@@ -323,6 +358,7 @@ class DownloadTool:
         self.search = search
         self.download = download or md.download
         self.verify = verify or mv.check_safetensors
+        self.token_file = c.get("civitai_token_file")  # R2c-3c-4
 
     def _exists(self, name):
         try:
@@ -369,8 +405,11 @@ class DownloadTool:
     def run(self, args, cancel=None, on_progress=None):
         try:
             qname = md.quarantine_name(args.get("version_id"))
+            kw = {}
+            if self.token_file:  # R2c-3c-4: read by the head right before the download
+                kw["auth"] = (TOKEN_HOST, "Bearer " + read_token(self.token_file))
             r = self.download(args.get("url"), args.get("dest_dir"), qname, args.get("sha256"),
-                              args.get("size_bytes"), cancel=cancel, on_progress=on_progress)
+                              args.get("size_bytes"), cancel=cancel, on_progress=on_progress, **kw)
         except md.DownloadError as e:
             return {"result": "error", "error": e.reason}
         try:  # R2c-3c-3: header check right after the sha256 matched
@@ -384,6 +423,8 @@ class DownloadTool:
 
     @staticmethod
     def finish_line(status, dl):
+        if status == "failed" and dl.get("error") in FAIL_LINES:
+            return FAIL_LINES[dl.get("error")]
         if status == "downloaded":
             gb = (dl.get("bytes") or 0) / 1024 ** 3
             return "ダウンロードできたよ！（%.1f GB）ファイルの検査も通ったよ。" % gb

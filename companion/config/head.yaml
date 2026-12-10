@@ -28,4 +28,5 @@ comfy:
   workflow: 'workflows\sdxl_txt2img.json'
   images_dir: 'B:\outputs\images'
   quarantine_dir: 'B:\quarantine'   # R2c-3c-2: downloads land here first (L1)
+  civitai_token_file: 'A:\secrets\civitai_token.txt'   # R2c-3c-4: read by the head only. Not in paths.yaml, so tools cannot touch it
   gen_timeout_s: 300         # upper bound for one image, then /interrupt

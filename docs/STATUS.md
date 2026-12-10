@@ -302,3 +302,13 @@
 - 残り: 格納に失敗すると同じ引数での再試行は門が止める（R3 の「やり直せる失敗」で扱う）。quarantine の元ファイルは格納後も残る（削除は L1 の別手順として後で作る）
 - テスト 264 本（+18）。本物の通信はしない
 - 次: 本番確認（本物を 1 つ落とし、2 回の承認、checkpoints に入る、inventory.json と控え、一覧に出て描けるまで）。配信元の Content-Type が想定と違えば読む前に止まるので、そのときは足す
+
+## 2026-12-10 R2c-3c-4 Civitai トークン（最初のリクエストだけに付ける）
+- 本番確認1回目: C3（version 403131）を承認 → fetch_http_status。確認のための1回の接続で status 401（Content-Type application/json、Location なし）。Civitai がトークンを求めている。受け取りは 0 バイトで、checkpoints と inventory.json は変化なし。
+- トークン: A:\secrets\civitai_token.txt（AgentUser:(R) のみ。workspace の外）。head.yaml comfy.civitai_token_file で指定。paths.yaml には載せない（載っていない場所はツールから読み書きとも拒否）。
+- net_fetch.fetch_to(auth=(host, "Bearer <token>")): Authorization は最初のリクエストで、ホストが auth[0] と完全に同じときだけ付ける。転送先には付けない（同じホストへの転送でも付けない）。形が違えば bad_auth で接続前に止める。URL の ?token= は使わない。トークンはエラー・ログ・current.json・画面・LLM のどこにも出さない。
+- DownloadTool.run がダウンロードの直前にトークンを読む。ファイルがないか読めなければ no_token、形が違えば（ふつうのファイルでない、1024 バイト超、ASCII でない、英数字と _- で 20〜128 文字でない）token_bad。どちらも接続前に止める。設定がなければ今までどおりトークンなし。
+- 理由の語（model_download）: 401/403 → fetch_auth_required、404 → fetch_not_found、そのほかは fetch_http_status のまま。検索（fetch）の理由の語は変えていない。決まった台詞は FAIL_LINES（tools_comfy.py）。
+- イベント表（SPEC §11）: 新しいイベントはなし（台詞と理由の語だけ）。
+- テスト 280（tests\test_r2c3c4.py 16 本、実際の通信なし）。
+- 残り: 本番確認2回目（実ファイルの Content-Type と転送先ホストを記録する）、起動用 .bat。
