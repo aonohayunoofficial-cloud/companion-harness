@@ -347,3 +347,9 @@
 - テスト：test_r2c3c6.py を新規13本、test_tools_comfy.py のツール一覧を6つに。合計 299 本 OK（8.481s）。
 - 今回やらないこと：2回目の承認を断って downloaded のまま残ったファイル、検査で落ちたファイル、格納後に自動でカードを出すこと。
 - 次：本番確認1回（companion_start.bat で起動し、会話で「隔離フォルダーを片付けて」）。LLM がツールを呼ばなければ system.md に1行足すかを相談する。
+
+## 2026-12-10 R2c-3c-6 本番確認（隔離フォルダーの片付け、成功）
+- コード 065b3e1（R2c-3c-6、テスト 299）で本番確認1回。companion_start.bat で起動し、会話で「隔離フォルダーを片付けて」。LLM は説明文だけで comfy_clean_quarantine を呼んだ（system.md の追加は不要）。
+- カード（L1）を承認（approval 33165df0）→「隔離フォルダーを片付けたよ！（6.5 GB 空いた）」。「ツール名: ok」の行は出ない（done_line のとおり）。
+- 確認：B:\quarantine は OllamaSetup.exe 1953925384 と python-manager-26.4.msix 100896559 だけ。checkpoints の sdxl_animagine-xl-v3-1_v403131.safetensors は 6938325776 バイトのまま。current.json の download.status は installed のまま。failures.json の blocked は空、streaks はすべて 0（comfy_clean_quarantine: 0）。
+- これで R2c-3c（検索→ダウンロード→検査→2回目承認→格納→inventory→画像生成→隔離の片付け）は全部本番で通った。

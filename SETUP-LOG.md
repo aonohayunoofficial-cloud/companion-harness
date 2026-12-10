@@ -139,3 +139,8 @@ CSV: A:\workspace\results\comfy_cold_warm.csv
 - A:\workspace\companion に R2c-3c-6 のパッチ（head.py、tools_comfy.py、console.html、config\head.yaml、tests\test_tools_comfy.py、新規 tests\test_r2c3c6.py）。テスト 299 本 OK。記録は results\r2c3c6_tests_20261210.txt。
 - PC の設定・フォルダーの変更はなし。B:\quarantine の civitai_403131.safetensors はまだ残っている（本番確認で消す予定）。
 - .md の控えは results\ に（*.<日時>-r2c3c6.bak）。
+
+## 2026-12-10 21:23 隔離フォルダーの片付け（本番、civitai_403131 を削除）
+- 本番確認で B:\quarantine\civitai_403131.safetensors（6938325776 バイト）を頭が削除した（L1 承認、ごみ箱は通らない）。checkpoints のコピーは残っている。元のファイルは Civitai の version 403131 から落とし直せる。
+- B:\quarantine の残り：OllamaSetup.exe、python-manager-26.4.msix。
+- コードの変更はなし（065b3e1 のまま）。.md の控えは results\（*.<日時>-r2c3c6run.bak）。
