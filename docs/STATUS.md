@@ -1,15 +1,17 @@
 # STATUS - デスクトップAIコンパニオン
 
-- 最終更新: 2026-12-08
-- 現在の段階: R2 道具をつなぐ（R2a・R2b 済み、次は R2c）
-- コミット: R1a 29110cc、R1b 81ed817、R1c 14678e1、R1d cc61a1a、R2a c3b09f0（system プロンプトの日本語化、say のログ）、R2a-2 5ff1b97（読み込み時間）、R2b 52e816a（SPEC-AGENT-002 v2.1）、R2b-2（文書の片付け、この STATUS）
+- 最終更新: 2026-12-11
+- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c（R2c-3c-7 まで）済み。いまは DESIGN §7 の残りを片付けている。次はメインユーザーのブラウザから 8770 につながるかの確認、そのあと SPEC-AGENT-002 v2.3（門の節と §15 の見直し）。R2d・R2e はまだ
+- コードの最終変更: 22421d6（R2c-3c-7、テスト 316）。そのあとは文書だけ
+- コミット（R1〜R2b）: R1a 29110cc、R1b 81ed817、R1c 14678e1、R1d cc61a1a、R2a c3b09f0（system プロンプトの日本語化、say のログ）、R2a-2 5ff1b97（読み込み時間）、R2b 52e816a（SPEC-AGENT-002 v2.1）、R2b-2（文書の片付け）。R2c 以降のコミットは各節に書く
+- 読み方: 冒頭の2節（この節と「次のチャットへ」）は今の状態に合わせて直す。下の日付つきの節は日付順（下ほど新しい）で、テストの本数や文書の版はその節を書いた時点のもの
 
 ## 次のチャットへ
 
-- 読む順番: docs\HANDOFF-20261207_R0完了.md → DESIGN.md v0.4 → この STATUS.md → SPEC-AGENT-002 v2.1
-- やりとりの決まりは HANDOFF §0 のとおり。追加: クリップボード方式では「コピーしたら PowerShell には貼らずに go だけ入力」と案内する。PowerShell 5.1 では -LiteralPath と -Include を一緒に使わない（-Include が効かない）
-- テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。49本 OK が基準
-- 頭の起動: `A:\workspace\companion` で `python server.py`。ブラウザで http://127.0.0.1:8770/ を開く。止めるときは Ctrl+C
+- 読む順番: docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25 → DESIGN.md v0.12 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.2_エージェント本体仕様書.md
+- やりとりの決まりは HANDOFF-20261207 §0 と HANDOFF-20261210 §25「作業の約束」のとおり。追加: クリップボード方式では「コピーしたら PowerShell には貼らずに go だけ入力」と案内する。PowerShell 5.1 では -LiteralPath と -Include を一緒に使わない（-Include が効かない）
+- テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。316本 OK が基準（R2c-3c-7、22421d6 の時点）
+- 頭の起動: デスクトップの companion_start.bat（Ollama 11435 の確認 → ComfyUI 8188 → 頭 8770 → ブラウザ）。手で起動するなら A:\workspace\companion で python server.py。止めるときは各ウィンドウで Ctrl+C（ダウンロード中・格納中は止めない）
 
 ## R1 で作ったもの（A:\workspace\companion\）
 
@@ -96,13 +98,13 @@
 
 1. （済 R2a）say の本文をログに書く
 2. （済 R2a）読み込み時間を測る（中央値 4.40秒）
-3. tts_svc（10102）と ComfyUI のアダプタ（harness\ui\adapters から移す）
+3. （一部済 R2c）ComfyUI は済み（harness の comfy.py は使わず、comfy_client.py と tools_comfy.py を新しく書いた）。tts_svc（10102）はまだ
 4. ジョブ（重いジョブの間は LLM を止め、keep_alive=0 でアンロードする）、滞在の3レベル、失敗時の3点報告
 5. （済 R2b）CHAR-004 v1.27 から BHV-061〜079 の本文を転記する（SPEC-AGENT-002 v2.1 §13）
 6. harness\facilities\ を companion\ に移す
 7. （済 R2a）system プロンプトを日本語に書き直した。不自然な日本語は直った。cannot_do は使わないまま（R3 で見る）
-8. 完了条件: 画像を1枚生成して報告するまでが、mock と実機の両方で通る
-- 区切り: R2c は3（アダプタ）、R2d は4（ジョブ・滞在・3点報告、帰還演出と初回返事の調整）、R2e は6と8（facilities の移動と完了確認）
+8. 完了条件: 画像を1枚生成して報告するまでが、mock と実機の両方で通る（実機は済 2026-12-10、新しいモデルで1枚生成。mock で通したかは記録を確かめていない）
+- 区切り: R2c は済み（R2c-3c-7 まで）。R2d は4（ジョブ・滞在・3点報告、帰還演出と初回返事の調整）、R2e は6と8（facilities の移動と完了確認）
 
 ## 書き足し待ち
 
