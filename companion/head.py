@@ -21,6 +21,7 @@ from llm import load_llm
 from store import Approvals, CurrentState, JsonlLog, atomic_write_json, now_local, read_json
 from turn import build_messages, strip_thinking
 import inventory
+import timectx
 from model_install import name_ok as _name_ok
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -211,9 +212,12 @@ class Head:
         profile = _read_text(os.path.join(self.memory_dir, "profile.md"))
         project = (_read_text(os.path.join(self.memory_dir, "projects", self.project + ".md"))
                    if self.project else "")
-        cur = {k: v for k, v in self.state.items() if k != "recent_failures"}
+        cur = {k: v for k, v in self.state.items() if k not in ("recent_failures", "last_user_at")}
+        now = self.clock()  # 2026-12-11: the LLM gets the current and elapsed time (timectx)
+        block = timectx.now_block(now, cur, self.state.get("last_user_at"))
+        self.state["last_user_at"] = now.isoformat(timespec="seconds")
         base = build_messages(self.system_prompt, profile, project, self.history, cur,
-                              self.state["recent_failures"], user_text)
+                              self.state["recent_failures"], user_text, block)
         specs = self._tool_specs()
         rounds, events = [], []
         limit = self.cfg["llm"]["max_tool_rounds"]
