@@ -1,6 +1,6 @@
 # DESIGN — デスクトップAIコンパニオン 設計の地図
 
-- 版：v0.14（2026-12-11）
+- 版：v0.15（2026-12-11）
 - 位置づけ：ARCH-001 の代わり。各文書の役割、構成の判断、仕様と実機のずれの裁定、進め方をまとめる。
 - 原則：詳細は各 SPEC に書く。DESIGN は書き写さず、参照だけする。食い違いがあれば、この文書の §5 の裁定を正とする。
 
@@ -10,7 +10,7 @@
 
 | 文書 | 場所 | 役割 | 状態 |
 |---|---|---|---|
-| DESIGN.md | docs\ | 地図・裁定（この文書） | v0.14 |
+| DESIGN.md | docs\ | 地図・裁定（この文書） | v0.15 |
 | STATUS.md | docs\ | 今どこまで進んだか（短く） | R1 で作成。段階ごとに更新 |
 | SPEC-BASE-001 | docs\specs\ | 基盤（ドライブ・権限・置き場所・容量） | v1.0。§5 のずれを反映して v1.1 にする |
 | SPEC-AGENT-002 | docs\specs\ | 頭（会話ループ・ツール・門・ジョブ） | v2.3（門の節を実装に合わせた、`<now>`）。v1.0・v2.0・v2.1・v2.2 は archive\ |
@@ -99,7 +99,7 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 | D10 | 議事録 §9 は合成エンジンが Piper、実機は AivisSpeech | AivisSpeech 1.3.x を正とする | — |
 | D11 | 机の高さが 0.72m と 0.748m で食い違っている | 0.748m を正とする | R6 |
 | D12 | 台本が仕様では85本、確定しているのは31行 | 31行を正、85本は将来の目標とする | — |
-| D13 | ワークフロー名は `sd15_txt2img.json` だが、実測は SDXL | 中身を確認して名前を直す | R4 |
+| D13 | ワークフロー名は `sd15_txt2img.json` だが、実測は SDXL | 中身は SDXL 用（sd_xl_base_1.0、832×1216）と確かめた（STATUS 227・249 行目）。頭は SDXL の名前で写した `companion\workflows\sdxl_txt2img.json` を使う（head.yaml の comfy.workflow）。`harness\ui\workflows\sd15_txt2img.json` は名前のまま残す（harness\ui\asset_brief.py の既定値と harness\ui\tests\test_comfy_backend.py が名前で読む。harness は R3 まで動かさない） | 頭は済。harness 側は R4 |
 | D14 | 議事録「パスの正」と実際の置き場所が違う（scripts\・setup\ に移動済み） | §4 を正とする。議事録は凍結したまま | 済 |
 | D15 | 門の書き込み区分に、仕様にない read_only（B:\comfy-output\）と head_only（STATE・LOGS・INVENTORY・BACKUP）がある | 認める。read_only は 12-07 の決定（R4 で消す）、head_only は §2「状態を書くのは頭だけ」から | R4 / v1.1 |
 
@@ -146,6 +146,7 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 | v0.12 | 2026-12-11 | §7 の「段ボールの中身一覧UI」を R6（体）に先送りした（3Dの箱のモックで固める。SPEC-UI-032）。決まっていることと根拠の行を書いた |
 | v0.13 | 2026-12-11 | §7 の「メインユーザーから 8770 への接続確認」を（済）にした。8770 の認証を未決に足した |
 | v0.14 | 2026-12-11 | §1 の表を AGENT-002 v2.3 に更新（v2.2 は archive\ へ）。CHAR-004 の行の「AGENT-002 v2.1 §13」を直した |
+| v0.15 | 2026-12-11 | §5 D13 を今の状態に直した（頭は sdxl_txt2img.json を使う。harness 側の名前は R4） |
 
 ## v0.6 追記（2026-12-10）R2c-3c-6 隔離フォルダーの片付け
 - 隔離フォルダー（B:\quarantine）の削除は L1。消せるのは頭が自分で作った名前（civitai_<版番号>.safetensors）だけで、current.json で installed になり、checkpoints に同じ大きさのコピーがあるときだけ（comfy_clean_quarantine、LLM の引数なし）。

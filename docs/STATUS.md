@@ -1,15 +1,15 @@
 # STATUS - デスクトップAIコンパニオン
 
 - 最終更新: 2026-12-11
-- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c（R2c-3c-7 まで）済み。12-11 にメインユーザーから 8770 の確認、頭から LLM に今の時刻と経過を渡すパッチ（timectx.py）、SPEC-AGENT-002 v2.3（門の節を実装に合わせた）を済ませた。次は HANDOFF §28 のとおり（DESIGN D13 の見直し、そのあと R2d か R2e を決める）。R2d・R2e はまだ
+- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c（R2c-3c-7 まで）済み。12-11 にメインユーザーから 8770 の確認、頭から LLM に今の時刻と経過を渡すパッチ（timectx.py）、SPEC-AGENT-002 v2.3（門の節を実装に合わせた）、DESIGN D13 の見直しを済ませた。次は R2d（ジョブ、滞在の3レベル、失敗時の3点報告）と R2e のどちらに進むかを決める。R2d・R2e はまだ
 - コードの最終変更: 2026-12-11 時刻を渡すパッチ（テスト 328）。ハッシュは git log で確かめる
 - コミット（R1〜R2b）: R1a 29110cc、R1b 81ed817、R1c 14678e1、R1d cc61a1a、R2a c3b09f0（system プロンプトの日本語化、say のログ）、R2a-2 5ff1b97（読み込み時間）、R2b 52e816a（SPEC-AGENT-002 v2.1）、R2b-2（文書の片付け）。R2c 以降のコミットは各節に書く
 - 読み方: 冒頭の2節（この節と「次のチャットへ」）は今の状態に合わせて直す。下の日付つきの節は日付順（下ほど新しい）で、テストの本数や文書の版はその節を書いた時点のもの
 
 ## 次のチャットへ
 
-- 読む順番: docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§28 → DESIGN.md v0.14 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
-- やりとりの決まりは HANDOFF-20261207 §0 と HANDOFF-20261210 §25〜§28 の「作業の約束」のとおり。追加: クリップボード方式では「コピーしたら PowerShell には貼らずに go だけ入力」と案内する。PowerShell 5.1 では -LiteralPath と -Include を一緒に使わない（-Include が効かない）
+- 読む順番: docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§29 → DESIGN.md v0.15 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
+- やりとりの決まりは HANDOFF-20261207 §0 と HANDOFF-20261210 §25〜§29 の「作業の約束」のとおり。追加: クリップボード方式では「コピーしたら PowerShell には貼らずに go だけ入力」と案内する。PowerShell 5.1 では -LiteralPath と -Include を一緒に使わない（-Include が効かない）
 - テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。328本 OK が基準（2026-12-11 時刻のパッチの時点）
 - テストの約束（全部のテスト）: 新しいテストは直す前のコードで落ちることを先に確かめる（落ちなければテストのほうを直す）。既存のテストを通すためにテストを書き換えない（変えるなら理由を先に説明する）。「全部通った」は壊していない確認で、新しい動きの確認ではない。実際に渡るもの（LLM へのメッセージ、ファイル、イベント）を見て確かめる。合格の本数は前の結果から引き継がず毎回足し算で出す（読み込めないテストファイルは中が何本でも1件と数えられる）
 - ダンプの約束: 確認に要る表示はアシスタントがスクリプトで作り、results\ に BOM なしの UTF-8 で保存して添付してもらう（BOM つきだと添付で日本語が消える）。途中で止まっても finally で残す。日本語が消えた結果から数字や意味を読まない。ファイルの場所は決めつけず git ls-files で探す
@@ -438,3 +438,9 @@
 - DESIGN v0.14: §1 の表を AGENT-002 v2.3 にし、CHAR-004 の行の「AGENT-002 v2.1 §13」を直した
 - 残り: DESIGN §5 D13 の「半分済」（HANDOFF §26 で v2.3 と一緒に直すとしたが、中身をまだ読んでいないので今回は直していない）
 - 手順の教訓: 結果ファイルを BOM つきの UTF-8 で書いたら添付で日本語が消えた。BOM なしにしたら残った。日本語が消えた結果から SPEC-TEST-006 の見出し「全16課題」の数字を拾い、テスト 316 本と読み違えた。DESIGN.md の場所を A:\workspace\ と決めつけて止まった（正しくは docs\）
+
+## 2026-12-11 DESIGN D13 の見直し（文書だけ、コード変更なし）
+
+- D13（ワークフロー名は sd15_txt2img.json だが中身は SDXL）を読み直した。頭は companion\workflows\sdxl_txt2img.json を使っている（head.yaml の comfy.workflow、tools_comfy.py の GenerateTool）。中身が SDXL 用なのはこの STATUS の 227・249 行目で確かめ済み
+- harness\ui\workflows\sd15_txt2img.json は名前のまま残した。harness\ui\asset_brief.py の既定値と harness\ui\tests\test_comfy_backend.py が名前で読んでいて、harness は R3 まで動かさない（SPEC-AGENT-002 §15.1）。名前を直すのは R4。DESIGN v0.15 の D13 にそう書いた
+- 手順の教訓: HANDOFF §26・§27 の「D13 の半分済」は、元の文（DESIGN §5）を読まずに書いた予定だった（DESIGN にその言葉はない。中身は結果として合っていた）。記録に書く予定は元の文を読んでから書く。git grep の「D13」は sha256 の中の文字の並び（07D1350…）にも当たったので、当たりは前後の文で確かめる
