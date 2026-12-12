@@ -1,16 +1,16 @@
 # STATUS - デスクトップAIコンパニオン
 
-- 最終更新: 2026-12-12
-- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c 済み、R2e-6（施設の一覧を companion\facilities\ に移し、頭が起動時に読む）済み。次は R2d（滞在の3レベル、heavy_job、失敗時の3点報告）か R2e-8（mock と実機で画像1枚生成して報告まで）
-- コードの最終変更: R2e-6（2026-12-12 のコミット、テスト 343）。コミット番号は git log で見る
+- 最終更新: 2026-12-13
+- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c・R2e 済み（R2e-8 で mock の画像1枚も通った、2026-12-13。実機は 2026-12-10）。R2 の残りは R2d（滞在の3レベル、heavy_job、失敗時の3点報告、VRAM の実測）。次は進め方の変更（3つの AI で相互に確かめる形、.bat で走らせる。まとめはユーザー）を決めてから R2d
+- コードの最終変更: R2e-6（2026-12-12、テスト 343）。R2e-8 はテストの追加だけ（2026-12-13、テスト 349）。コミット番号は git log で見る
 - コミット（R1〜R2b）: R1a 29110cc、R1b 81ed817、R1c 14678e1、R1d cc61a1a、R2a c3b09f0（system プロンプトの日本語化、say のログ）、R2a-2 5ff1b97（読み込み時間）、R2b 52e816a（SPEC-AGENT-002 v2.1）、R2b-2（文書の片付け）。R2c 以降のコミットは各節に書く
 - 読み方: 冒頭の2節（この節と「次のチャットへ」）は今の状態に合わせて直す。下の日付つきの節は日付順（下ほど新しい）で、テストの本数や文書の版はその節を書いた時点のもの
 
 ## 次のチャットへ
 
-- 読む順番: docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§30 → DESIGN.md v0.15 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
-- やりとりの決まりは HANDOFF-20261207 §0 と HANDOFF-20261210 §25〜§30 の「作業の約束」のとおり。追加: クリップボード方式では「コピーしたら PowerShell には貼らずに go だけ入力」と案内する。PowerShell 5.1 では -LiteralPath と -Include を一緒に使わない（-Include が効かない）
-- テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。343本 OK が基準（R2e-6、2026-12-12）。PowerShell から結果を取り込むときは cmd.exe /c の中で 2>&1 をまとめる
+- 読む順番: docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§31 → DESIGN.md v0.15 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
+- やりとりの決まりは HANDOFF-20261207 §0 と HANDOFF-20261210 §25〜§31 の「作業の約束」のとおり。追加: クリップボード方式では「コピーしたら PowerShell には貼らずに go だけ入力」と案内する。PowerShell 5.1 では -LiteralPath と -Include を一緒に使わない（-Include が効かない）
+- テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。349本 OK が基準（R2e-8、2026-12-13）。PowerShell から結果を取り込むときは cmd.exe /c の中で 2>&1 をまとめる
 - テストの約束（全部のテスト）: 新しいテストは直す前のコードで落ちることを先に確かめる（落ちなければテストのほうを直す）。既存のテストを通すためにテストを書き換えない（変えるなら理由を先に説明する）。「全部通った」は壊していない確認で、新しい動きの確認ではない。実際に渡るもの（LLM へのメッセージ、ファイル、イベント）を見て確かめる。合格の本数は前の結果から引き継がず毎回足し算で出す（読み込めないテストファイルは中が何本でも1件と数えられる）
 - ダンプの約束: 確認に要る表示はアシスタントがスクリプトで作り、results\ に BOM なしの UTF-8 で保存して添付してもらう（BOM つきだと添付で日本語が消える）。途中で止まっても finally で残す。日本語が消えた結果から数字や意味を読まない。ファイルの場所は決めつけず git ls-files で探す
 - 頭の起動: デスクトップの companion_start.bat（Ollama 11435 の確認 → ComfyUI 8188 → 頭 8770 → ブラウザ）。手で起動するなら A:\workspace\companion で python server.py。止めるときは各ウィンドウで Ctrl+C（ダウンロード中・格納中は止めない）
@@ -101,12 +101,12 @@
 1. （済 R2a）say の本文をログに書く
 2. （済 R2a）読み込み時間を測る（中央値 4.40秒）
 3. （一部済 R2c）ComfyUI は済み（harness の comfy.py は使わず、comfy_client.py と tools_comfy.py を新しく書いた）。tts_svc（10102）はまだ
-4. ジョブ（重いジョブの間は LLM を止め、keep_alive=0 でアンロードする）、滞在の3レベル、失敗時の3点報告
+4. ジョブ（重いジョブの間は LLM を止め、keep_alive=0 でアンロードする）、滞在の3レベル、失敗時の3点報告 → 重いジョブの間 LLM を降ろすのは R2c で済み（head.py _release_llm、comfy_generate の gpu_job。2026-12-13 に記録）
 5. （済 R2b）CHAR-004 v1.27 から BHV-061〜079 の本文を転記する（SPEC-AGENT-002 v2.1 §13）
-6. harness\facilities\ を companion\ に移す
+6. harness\facilities\ を companion\ に移す（済 2026-12-12 R2e-6、正は companion\facilities\）
 7. （済 R2a）system プロンプトを日本語に書き直した。不自然な日本語は直った。cannot_do は使わないまま（R3 で見る）
-8. 完了条件: 画像を1枚生成して報告するまでが、mock と実機の両方で通る（実機は済 2026-12-10、新しいモデルで1枚生成。mock で通したかは記録を確かめていない）
-- 区切り: R2c は済み（R2c-3c-7 まで）。R2d は4（ジョブ・滞在・3点報告、帰還演出と初回返事の調整）、R2e は6と8（facilities の移動と完了確認）
+8. 完了条件: 画像を1枚生成して報告するまでが、mock と実機の両方で通る（実機は済 2026-12-10、新しいモデルで1枚生成。mock は済 2026-12-13（tests\test_r2e8.py 6本、R2e-8））
+- 区切り: R2c は済み（R2c-3c-7 まで）。R2e は済み（6 は 2026-12-12、8 は 2026-12-13）。残りは R2d の4（滞在・heavy_job・3点報告・VRAM の実測、帰還演出と初回返事の調整。重いジョブの間 LLM を降ろすのは R2c で済み）
 
 ## 書き足し待ち
 
@@ -456,3 +456,15 @@
 - 教訓（12-11）: 書き込みのあと、テストを走らせる行（`& python ... 2>&1`）で ERROR になった。メッセージは unittest の進みの点で、PowerShell 5.1 が標準エラーをエラーとして扱ったと見られる。「$ErrorActionPreference が Stop のまま残っていた」という推測は、次の実行で Continue だったので確かめられていない（原因は未確定）。テストは cmd.exe /c の中で 2>&1 をまとめ、その間だけ Continue にする。
 - 教訓（12-11）: 書き込み後に止まったときは自動で戻さない。控えに予定の行を入れたものと今のファイルを1行ずつ比べ、一致を確かめてからテストだけを走らせ直す。
 - 作業の約束（追加）: 記録には日付・教訓に加えて意図（なぜそうしたか、何のためか）も書く。説明は意図を先に書く（2026-12-11 の指示）。日をまたいだら、ファイル名と記録は新しい日付にする（2026-12-12 の指示）。
+
+## 2026-12-13 R2e-8 mock で画像1枚（R2 の完了条件の mock 側）
+- 日付: 読むだけのダンプ3回とテストを置いたのは 2026-12-12。テスト 349 本 OK と壊す確認を確かめて記録・コミットしたのは 2026-12-13。
+- 意図: R2 の完了条件「画像を1枚生成して報告するまでが、mock と実機の両方で通る」（DESIGN §7）の mock 側を記録に残す（実機は 2026-12-10 に済み）。R2d で head.py の流れを変える前に、今のコードで1枚が通ることを基準にしておき、壊れたときに R2d が原因かを切り分けられるようにする。
+- mock の意味: 台本つきの MockLLM と偽の ComfyUI を使う自動テスト。models.yaml の active を mock にしても台本がないのでおうむ返しだけで道具を呼ばず、1枚は描けない（llm.py 74行目）。
+- テスト: companion\tests\test_r2e8.py（6本）。頭 → _tool_args（LLM が渡した out_dir C:\evil を images_dir で上書き）→ 門（一時的な paths.yaml、OUTPUTS は L0）→ 本物の comfy_generate → 本物の ComfyClient → 偽の接続（conn_factory）→ 画像ファイル → LLM への結果（screen なし）→ say。確かめること: 画像が1つできて中身が同じ、イベントは screen(image)→say(reply)、名前が /image/ の形（server.IMAGE_PATH）、ログ（tool ok L0、say の本文、llm_unload ok）、done_steps と current.json、順番 unload → /prompt → /history → /view → /free、PNG でない応答なら comfy_not_png と recent_failures、images_dir が表の外なら outside_path_table で ComfyUI を呼ばない。
+- 壊す確認: コードに新しい動きを足さないので、テストは直す前から通る（「直す前に落ちる」は確かめられない）。代わりに results\r2e8_kill.py（git の外）でメモリの中だけ一か所ずつ壊し、毎回元に戻した。out_dir の固定を外す → 5本落ちる、LLM を降ろさない → 2本、門を素通り → 1本、画像を作らずに ok → 3本。壊す前と戻したあとは6本とも通った。リポジトリのファイルは変えていない。
+- 結果: 全テスト 349 = 343 + 6、OK。test_r2e8.py の sha256 は置いたときのまま（7EB9A092…）。
+- まだのこと: R2d（滞在の3レベル BHV-068、heavy_job を current.json に書く SPEC-JOB-001、失敗時の3点報告、VRAM の実測、帰還演出と初回返事の調整）。SPEC-AGENT-002 に facilities_dir を足すのは次の SPEC 改訂で。
+- 教訓（12-12）: 新しい動きを足さないテスト（今ある流れの確認）は、わざと壊したときに落ちることで「通すためのテスト」でないことを確かめる。壊すのはメモリの中だけにし、finally で戻し、最後に壊さない状態でもう一度通す。
+- 教訓（12-12）: 添付で日本語が消えて見えたら、文字を番号（U+xxxx）で出して確かめる（tools_comfy.py 309・311・321行目は無事だった）。
+- 次: 進め方を変える（3つの AI で相互に確かめる形、.bat で走らせる）。まとめはユーザーが書く。R2d はそのあと。
