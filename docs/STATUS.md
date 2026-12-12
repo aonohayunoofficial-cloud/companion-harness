@@ -1,16 +1,16 @@
 # STATUS - デスクトップAIコンパニオン
 
-- 最終更新: 2026-12-11
-- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c（R2c-3c-7 まで）済み。12-11 にメインユーザーから 8770 の確認、頭から LLM に今の時刻と経過を渡すパッチ（timectx.py）、SPEC-AGENT-002 v2.3（門の節を実装に合わせた）、DESIGN D13 の見直しを済ませた。次は R2d（ジョブ、滞在の3レベル、失敗時の3点報告）と R2e のどちらに進むかを決める。R2d・R2e はまだ
-- コードの最終変更: 2026-12-11 時刻を渡すパッチ（テスト 328）。ハッシュは git log で確かめる
+- 最終更新: 2026-12-12
+- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c 済み、R2e-6（施設の一覧を companion\facilities\ に移し、頭が起動時に読む）済み。次は R2d（滞在の3レベル、heavy_job、失敗時の3点報告）か R2e-8（mock と実機で画像1枚生成して報告まで）
+- コードの最終変更: R2e-6（2026-12-12 のコミット、テスト 343）。コミット番号は git log で見る
 - コミット（R1〜R2b）: R1a 29110cc、R1b 81ed817、R1c 14678e1、R1d cc61a1a、R2a c3b09f0（system プロンプトの日本語化、say のログ）、R2a-2 5ff1b97（読み込み時間）、R2b 52e816a（SPEC-AGENT-002 v2.1）、R2b-2（文書の片付け）。R2c 以降のコミットは各節に書く
 - 読み方: 冒頭の2節（この節と「次のチャットへ」）は今の状態に合わせて直す。下の日付つきの節は日付順（下ほど新しい）で、テストの本数や文書の版はその節を書いた時点のもの
 
 ## 次のチャットへ
 
-- 読む順番: docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§29 → DESIGN.md v0.15 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
-- やりとりの決まりは HANDOFF-20261207 §0 と HANDOFF-20261210 §25〜§29 の「作業の約束」のとおり。追加: クリップボード方式では「コピーしたら PowerShell には貼らずに go だけ入力」と案内する。PowerShell 5.1 では -LiteralPath と -Include を一緒に使わない（-Include が効かない）
-- テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。328本 OK が基準（2026-12-11 時刻のパッチの時点）
+- 読む順番: docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§30 → DESIGN.md v0.15 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
+- やりとりの決まりは HANDOFF-20261207 §0 と HANDOFF-20261210 §25〜§30 の「作業の約束」のとおり。追加: クリップボード方式では「コピーしたら PowerShell には貼らずに go だけ入力」と案内する。PowerShell 5.1 では -LiteralPath と -Include を一緒に使わない（-Include が効かない）
+- テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。343本 OK が基準（R2e-6、2026-12-12）。PowerShell から結果を取り込むときは cmd.exe /c の中で 2>&1 をまとめる
 - テストの約束（全部のテスト）: 新しいテストは直す前のコードで落ちることを先に確かめる（落ちなければテストのほうを直す）。既存のテストを通すためにテストを書き換えない（変えるなら理由を先に説明する）。「全部通った」は壊していない確認で、新しい動きの確認ではない。実際に渡るもの（LLM へのメッセージ、ファイル、イベント）を見て確かめる。合格の本数は前の結果から引き継がず毎回足し算で出す（読み込めないテストファイルは中が何本でも1件と数えられる）
 - ダンプの約束: 確認に要る表示はアシスタントがスクリプトで作り、results\ に BOM なしの UTF-8 で保存して添付してもらう（BOM つきだと添付で日本語が消える）。途中で止まっても finally で残す。日本語が消えた結果から数字や意味を読まない。ファイルの場所は決めつけず git ls-files で探す
 - 頭の起動: デスクトップの companion_start.bat（Ollama 11435 の確認 → ComfyUI 8188 → 頭 8770 → ブラウザ）。手で起動するなら A:\workspace\companion で python server.py。止めるときは各ウィンドウで Ctrl+C（ダウンロード中・格納中は止めない）
@@ -444,3 +444,15 @@
 - D13（ワークフロー名は sd15_txt2img.json だが中身は SDXL）を読み直した。頭は companion\workflows\sdxl_txt2img.json を使っている（head.yaml の comfy.workflow、tools_comfy.py の GenerateTool）。中身が SDXL 用なのはこの STATUS の 227・249 行目で確かめ済み
 - harness\ui\workflows\sd15_txt2img.json は名前のまま残した。harness\ui\asset_brief.py の既定値と harness\ui\tests\test_comfy_backend.py が名前で読んでいて、harness は R3 まで動かさない（SPEC-AGENT-002 §15.1）。名前を直すのは R4。DESIGN v0.15 の D13 にそう書いた
 - 手順の教訓: HANDOFF §26・§27 の「D13 の半分済」は、元の文（DESIGN §5）を読まずに書いた予定だった（DESIGN にその言葉はない。中身は結果として合っていた）。記録に書く予定は元の文を読んでから書く。git grep の「D13」は sha256 の中の文字の並び（07D1350…）にも当たったので、当たりは前後の文で確かめる
+
+## 2026-12-11〜12 R2e-6 施設の一覧を頭が読む
+- 日付: テストを置いてコードを書いたのは 2026-12-11（23:40）。テスト 343 本 OK を確かめて記録・コミットしたのは 2026-12-12。
+- 意図: R2d（滞在の3レベル、BHV-066 / BHV-068）で頭が施設の一覧を使えるようにする。施設名はコードに書かず、施設を足すときは yaml を1つ足すだけにする（各 yaml の2行目の決まり）。
+- 移動: harness\facilities\ の workshop.yaml と library.yaml を git mv で companion\facilities\ へ。中身は同じ（sha256 照合済み）。正は companion\facilities\。harness\ui\batch_runner.py 17行目のコメントは古いまま残す（harness は R3 まで動かさない、SPEC-AGENT-002 §15.1）。
+- companion\facilities.py（新規、63行）: load_facilities(folder) は folder 直下の <id>.yaml を読み、id をキーにした表を返す。確かめるのは id・name・backend・zone（空でない文字列）、installed（true / false）、id とファイル名の一致だけ。null はそのまま残す（実測前の数を作らない）。壊れていたら FacilityError（ValueError の仲間）。.yaml 以外のファイルとフォルダーは無視。フォルダーがなければエラー、空なら {}。
+- head.py（+5）: 起動時、ログや承認のファイルを開く前に読む。意図は、施設ファイルが壊れていたら何も書かずに止まること（施設が黙って消えないように）。head.yaml（+1）に facilities_dir: 'facilities'（workflow と同じく companion\ から数える）。設定がなければ空の表なので古い設定も動く。LLM には何も渡さない（R3 比較まで system とメッセージを変えない）。
+- テスト: test_facilities.py 11本、test_facilities_head.py 4本を先に置き、直す前のコードで failures=4（AssertionError）、errors=1（facilities がない）を確かめてから直した。テスト2ファイルは書き換えていない（sha256 照合）。343 = 328 + 11 + 4。
+- まだのこと: SPEC-AGENT-002 に facilities_dir と施設の読み込みが書かれていない（次の SPEC 改訂で足す）。施設の値（stay、estimate など）を使うのは R2d。R2d のうち「重いジョブの間 LLM を降ろす」は R2c で済んでいる（head.py _release_llm、comfy_generate の gpu_job）。
+- 教訓（12-11）: 書き込みのあと、テストを走らせる行（`& python ... 2>&1`）で ERROR になった。メッセージは unittest の進みの点で、PowerShell 5.1 が標準エラーをエラーとして扱ったと見られる。「$ErrorActionPreference が Stop のまま残っていた」という推測は、次の実行で Continue だったので確かめられていない（原因は未確定）。テストは cmd.exe /c の中で 2>&1 をまとめ、その間だけ Continue にする。
+- 教訓（12-11）: 書き込み後に止まったときは自動で戻さない。控えに予定の行を入れたものと今のファイルを1行ずつ比べ、一致を確かめてからテストだけを走らせ直す。
+- 作業の約束（追加）: 記録には日付・教訓に加えて意図（なぜそうしたか、何のためか）も書く。説明は意図を先に書く（2026-12-11 の指示）。日をまたいだら、ファイル名と記録は新しい日付にする（2026-12-12 の指示）。

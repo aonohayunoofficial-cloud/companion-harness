@@ -16,6 +16,7 @@ from datetime import datetime
 
 import yaml
 
+from facilities import load_facilities
 from gate import FailureBook, Gate, PathTable
 from llm import load_llm
 from store import Approvals, CurrentState, JsonlLog, atomic_write_json, now_local, read_json
@@ -120,6 +121,10 @@ class Head:
         self.history = []
         self.busy = False
         self.queue = []
+        # R2e-6: facility list (BHV-066). Read first, so a broken file stops the head
+        # before anything is opened or written. No setting = empty list (old configs).
+        fdir = cfg.get("facilities_dir")
+        self.facilities = load_facilities(_resolve(fdir)) if fdir else {}
         self.log = JsonlLog(p["logs_dir"], clock)
         self.current = CurrentState(p["state_dir"])
         self.approvals = Approvals(os.path.join(p["state_dir"], "approvals.json"),

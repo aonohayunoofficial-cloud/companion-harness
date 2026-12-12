@@ -11,6 +11,7 @@ paths:
   project: null            # name of memory\projects\<name>.md (none yet)
 paths_table: 'config\paths.yaml'
 system_prompt_file: 'prompts\system.md'
+facilities_dir: 'facilities'     # R2e-6: facilities\<id>.yaml, relative to companion\ like workflow (BHV-066)
 approval:
   l1_timeout_s: 120        # provisional (SPEC-AGENT-002 section 15)
 llm:
