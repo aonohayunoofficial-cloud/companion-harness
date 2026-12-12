@@ -19,6 +19,16 @@ __pycache__/
 *.msix
 *.safetensors
 *.gguf
-*.glb# --- backups ---
+*.glb
+# --- backups ---
 *.bak
 *.bak_*
+# --- 3AI harness (per run) ---
+.ai_harness/logs/
+.ai_harness/backups/
+.ai_harness/_clip_buf.txt
+.ai_harness/current_task.json
+.ai_harness/test_hashes.json
+.ai_harness/_pick_in.json
+.ai_harness/_pick_out.txt
+.ai_harness/queue.json
