@@ -10,6 +10,10 @@ runs (go), failures are rolled back, and every finished task is committed and pu
 task, its kind and which are done, and chooses. The intent rule is checked by machine
 for every AI: new tests and new functions need a docstring, and the STATUS record
 needs a date, the intent and the lesson.
+
+2026-12-13 (3): the red step stops when it proves nothing: zero unittest tests, test
+functions outside a class, or an import error other than a module the task will create.
+The self-test runs unittest on a scratch folder to check how its output is read.
 """
 import ast
 import hashlib
@@ -19,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -251,9 +256,10 @@ def record_missing(draft):
     return miss
 
 
-def run_tests():
+def run_tests(start=None):
+    """Run unittest discover on the project's tests (or on start, for the self-test probe)."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(ROOT / TESTS), "-p", "test_*.py"],
+    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(start or (ROOT / TESTS)), "-p", "test_*.py"],
                        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     out = (r.stdout or "") + (r.stderr or "")
     ran = re.findall(r"^Ran (\d+) tests?", out, re.M)
@@ -264,6 +270,32 @@ def run_tests():
 def failed_ids(bad):
     """'mod.Class.test' ids; an import error gives the module name alone."""
     return {name if where.startswith("unittest.loader") else where for name, where in bad}
+
+
+def red_problems(stems, ids, top_tests, fails, out, ok_missing):
+    """Problems of the red step (new tests written, code not changed yet).
+    Intent (2026-12-13): a red that proves nothing must stop. Zero unittest tests (pytest
+    style), test functions outside a class (unittest never runs them) and an import error
+    are not a real red, because no code change can make them meaningful. The one import
+    error accepted is a module the task itself will create (ok_missing)."""
+    problems = []
+    if not ids:
+        problems.append("unittest のテスト（TestCase のクラスの中の test で始まるメソッド）が1本もない（pytest は使えない）")
+    if top_tests:
+        problems.append("クラスの外のテスト関数（unittest では走らない）: %s" % ", ".join(top_tests))
+    old_fail = {f for f in fails if f.split(".")[0] not in stems}
+    if old_fail:
+        problems.append("既存のテストが落ちた: %s" % ", ".join(sorted(old_fail)))
+    load_bad = sorted(s for s in stems if s in fails)
+    if load_bad:
+        missing = {m.split(".")[-1] for m in re.findall(r"No module named '([\w.]+)'", out)}
+        if not missing or not missing <= ok_missing:
+            problems.append("読み込みエラー: %s（赤とは数えない。まだ無いモジュールとして読み込めるのは対象の新しいファイル %s だけ。見つからないモジュール: %s）"
+                            % (", ".join(load_bad), ", ".join(sorted(ok_missing)) or "なし", ", ".join(sorted(missing)) or "なし"))
+    for s in sorted(stems):
+        if not any(f.split(".")[0] == s for f in fails):
+            problems.append("直す前のコードで1本も落ちない: %s" % s)
+    return problems
 
 
 def test_ids(p):
@@ -398,12 +430,10 @@ def step2():
                        if q.split(".")[-1].startswith("test"))
         if nodoc:
             problems.append("docstring（意図: 何を・なぜ確かめるか）のないテスト: %s" % ", ".join(nodoc))
-        old_fail = {f for f in fails if f.split(".")[0] not in stems}
-        if old_fail:
-            problems.append("既存のテストが落ちた: %s" % ", ".join(sorted(old_fail)))
-        for s in sorted(stems):
-            if not any(f.split(".")[0] == s for f in fails):
-                problems.append("直す前のコードで1本も落ちない: %s" % s)
+        top = sorted("%s: %s" % (r, q) for r in new for q in defs(read(ROOT / r))[0]
+                     if "." not in q and q.startswith("test"))
+        ok_missing = {Path(r).stem for r in st["task"]["files"] if not (ROOT / r).exists()}
+        problems += red_problems(stems, ids, top, fails, out, ok_missing)
     if problems:
         for r in new:
             os.remove(ROOT / r)
@@ -614,6 +644,33 @@ def step_selftest():
         bad.append("record template lesson")
     if record_missing("2026-12-13 意図 教訓") != ["日付（YYYY-MM-DD）", "意図", "教訓"]:
         bad.append("record words only")
+    one = {"test_a.C.test_x"}
+    if not any("1本もない" in x for x in red_problems({"test_a"}, set(), [], {"test_a"}, "No module named 'pytest'", set())):
+        bad.append("red zero tests")
+    if red_problems({"test_a"}, one, [], {"test_a.C.test_x"}, "", set()):
+        bad.append("red normal case")
+    if not any("1本も落ちない" in x for x in red_problems({"test_a"}, one, [], set(), "", set())):
+        bad.append("red not failing")
+    if not any("クラスの外" in x for x in red_problems({"test_a"}, one, ["test_a.py: test_y"], {"test_a.C.test_x"}, "", set())):
+        bad.append("red top-level")
+    if not any("既存" in x for x in red_problems({"test_a"}, one, [], {"test_a.C.test_x", "test_old.C.t"}, "", set())):
+        bad.append("red old fail")
+    probe = Path(tempfile.mkdtemp(dir=LOGS))
+    try:
+        (probe / "test_probe_a.py").write_text("import nonexist_probe_zz\n", encoding="utf-8")
+        (probe / "test_probe_b.py").write_text("import unittest\n\n\nclass C(unittest.TestCase):\n    def test_fail(self):\n        self.assertEqual(1, 2)\n\n    def test_pass(self):\n        pass\n", encoding="utf-8")
+        ran, code, out, found = run_tests(probe)
+        fails = failed_ids(found)
+        if ran != 3 or code == 0 or fails != {"test_probe_a", "test_probe_b.C.test_fail"}:
+            bad.append("probe run ran=%d code=%d fails=%s" % (ran, code, sorted(fails)))
+        st2 = {"test_probe_a", "test_probe_b"}
+        ids2 = {"test_probe_b.C.test_fail", "test_probe_b.C.test_pass"}
+        if not any("読み込みエラー" in x for x in red_problems(st2, ids2, [], fails, out, set())):
+            bad.append("probe import error not caught")
+        if red_problems(st2, ids2, [], fails, out, {"nonexist_probe_zz"}):
+            bad.append("probe new module not accepted")
+    finally:
+        shutil.rmtree(probe, ignore_errors=True)
     ts = all_tasks()
     if not ts:
         bad.append("no tasks")
