@@ -32,3 +32,4 @@ __pycache__/
 .ai_harness/_pick_in.json
 .ai_harness/_pick_out.txt
 .ai_harness/queue.json
+.ai_harness/outbox/

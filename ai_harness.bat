@@ -4,6 +4,7 @@ set PYTHONUTF8=1
 set PYTHONDONTWRITEBYTECODE=1
 set "PY=C:\Users\AgentUser\AppData\Local\Python\pythoncore-3.15-64\python.exe"
 cd /d "%~dp0"
+if not exist ".ai_harness\outbox\" mkdir ".ai_harness\outbox"
 :menu
 echo.
 echo ================ 3AI harness ================
@@ -16,6 +17,7 @@ echo  [5] APPROVE: done, commit, push
 echo  [T] copy preamble: tab 1 tester
 echo  [P] copy preamble: tab 2 programmer
 echo  [A] copy preamble: tab 3 auditor
+echo  [O] open outbox folder: files to attach instead of pasting
 echo  [Q] quit
 echo =============================================
 set "choice="
@@ -29,5 +31,6 @@ if "%choice%"=="5" ("%PY%" .ai_harness\runner.py 5 & pause & goto menu)
 if /i "%choice%"=="T" (powershell -NoProfile -Command "Get-Content -LiteralPath '.ai_harness\preambles\1_QA_preamble.md' -Raw -Encoding UTF8 | Set-Clipboard" & echo copied: preamble for tester. Paste to tab 1 with Ctrl+V & pause & goto menu)
 if /i "%choice%"=="P" (powershell -NoProfile -Command "Get-Content -LiteralPath '.ai_harness\preambles\2_CODER_preamble.md' -Raw -Encoding UTF8 | Set-Clipboard" & echo copied: preamble for programmer. Paste to tab 2 with Ctrl+V & pause & goto menu)
 if /i "%choice%"=="A" (powershell -NoProfile -Command "Get-Content -LiteralPath '.ai_harness\preambles\3_AUDITOR_preamble.md' -Raw -Encoding UTF8 | Set-Clipboard" & echo copied: preamble for auditor. Paste to tab 3 with Ctrl+V & pause & goto menu)
+if /i "%choice%"=="O" (start "" "%~dp0.ai_harness\outbox" & goto menu)
 if /i "%choice%"=="Q" exit /b
 goto menu

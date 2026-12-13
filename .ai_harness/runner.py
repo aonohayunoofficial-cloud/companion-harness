@@ -14,6 +14,12 @@ needs a date, the intent and the lesson.
 2026-12-13 (3): the red step stops when it proves nothing: zero unittest tests, test
 functions outside a class, or an import error other than a module the task will create.
 The self-test runs unittest on a scratch folder to check how its output is read.
+
+2026-12-13 (4): every text for a tab is also written to .ai_harness/outbox/
+(1_to_tester.md, 2_to_programmer.md, 3_to_auditor.md; dated copies in logs/), so a long
+request can be attached as a file and is not lost when the clipboard is overwritten.
+A reply without ``` fences is accepted only when its first line is the FILE line and
+the rest is clean Python (it parses and has no bare-name line, i.e. no stray prose).
 """
 import ast
 import hashlib
@@ -39,6 +45,8 @@ PICK_PS = H / "pick_task.ps1"
 PICK_IN = H / "_pick_in.json"
 PICK_OUT = H / "_pick_out.txt"
 QUEUE = H / "queue.json"
+OUTBOX = H / "outbox"
+OUT_NAMES = {1: "1_to_tester.md", 2: "2_to_programmer.md", 3: "3_to_auditor.md"}
 TASKS = ROOT / "docs" / "TASKS.md"
 STATUS = ROOT / "docs" / "STATUS.md"
 TESTS = "companion/tests/"
@@ -84,8 +92,19 @@ def git(*args):
     return r.returncode, r.stdout
 
 
-def set_clip(text):
+def set_clip(text, to=None):
+    """Copy text to the clipboard (through CLIP).
+    Intent (2026-12-13 (4)): a text for a tab (to=1 tester, 2 programmer, 3 auditor) is also
+    written to outbox/ (overwritten each time) and a dated copy goes to logs/, so the human
+    can attach a file instead of pasting a long text into the chat, and the request is not
+    lost when the clipboard is overwritten by something else."""
     CLIP.write_text(text, encoding="utf-8", newline="\n")
+    if to in OUT_NAMES:
+        OUTBOX.mkdir(parents=True, exist_ok=True)
+        out = OUTBOX / OUT_NAMES[to]
+        out.write_text(text, encoding="utf-8", newline="\n")
+        log("to%d" % to, text)
+        print("  添付用のファイル: %s" % out)
     subprocess.run(["powershell", "-NoProfile", "-Command",
                     "Get-Content -LiteralPath '%s' -Raw -Encoding UTF8 | Set-Clipboard" % CLIP], check=True)
 
@@ -313,13 +332,39 @@ def test_hashes():
 
 
 def blocks(md):
+    """(path, body) of each '# === FILE: path ===' block. Fenced blocks first; when there is
+    none, the whole reply may be one bare file (bare_block)."""
     out = []
     for b in FENCE_RX.findall(md):
         lines = b.split("\n")
         m = re.match(r"^#\s*===\s*FILE:\s*(\S+)\s*===\s*$", lines[0].strip())
         if m:
             out.append((m.group(1).replace("\\", "/"), "\n".join(lines[1:]).rstrip() + "\n"))
-    return out
+    return out or bare_block(md)
+
+
+def bare_block(md):
+    """One file given without ``` fences, or [].
+    Intent (2026-12-13 (4)): some copy buttons drop the fences and adding them by hand
+    failed, so a bare reply is accepted, but only when the first line is the FILE line and
+    the rest is clean Python: it must parse, and no top-level line may be a bare name
+    (a prose line such as '以上です' parses as a name). Anything else returns [] and the
+    step stops, so prose cannot slip into a source file."""
+    text = md.replace("\r\n", "\n").lstrip("\ufeff").strip("\n")
+    if not text or "```" in text:
+        return []
+    lines = text.split("\n")
+    m = re.match(r"^#\s*===\s*FILE:\s*(\S+)\s*===\s*$", lines[0].strip())
+    if not m:
+        return []
+    body = "\n".join(lines[1:]).rstrip() + "\n"
+    try:
+        tree = ast.parse(body)
+    except SyntaxError:
+        return []
+    if any(isinstance(n, ast.Expr) and isinstance(n.value, ast.Name) for n in tree.body):
+        return []
+    return [(m.group(1).replace("\\", "/"), body)]
 
 
 def outline(rel):
@@ -390,7 +435,7 @@ def step1():
     if t["sample"]:
         sample = "\n## 手本の既存テスト（形の参考。写さず、このタスク用に書く）\n```python\n%s```\n" % read(ROOT / t["sample"])
     set_clip("%s\n\n---\n## 共通前提\n%s\n\n## 今回のタスク\n%s\n\n## 対象ファイルの関数とクラスの一覧（中身は見せない）\n```text\n%s```\n%s"
-             % (skill("1_QA.md"), t["common"], t["block"], "".join(outline(r) for r in t["files"]), sample))
+             % (skill("1_QA.md"), t["common"], t["block"], "".join(outline(r) for r in t["files"]), sample), to=1)
     print("[OK] %s: QA への依頼をコピーしました（基準 %d 本）。タブ1に貼り、返事をコピーしてから [2]" % (t["id"], ran))
 
 
@@ -402,6 +447,7 @@ def step2():
     fs = blocks(get_clip())
     if not fs:
         print("[STOP] `# === FILE: companion/tests/test_xxx.py ===` のブロックがありません")
+        print("  ``` の線で囲むか、線なしなら1行目がその FILE 行で、残りが説明文の混ざらない Python の全文にしてください")
         return
     for rel, _ in fs:
         name = rel[len(TESTS):] if rel.startswith(TESTS) else ""
@@ -439,7 +485,7 @@ def step2():
             os.remove(ROOT / r)
         print("[NG] " + "\n[NG] ".join(problems) + "\n  ログ: %s（テストは消しました）" % lp)
         set_clip("ハーネスの確認で次の問題がありました。直したテストの全文を出し直してください。\n\n%s\n\n```text\n%s\n```"
-                 % ("\n".join(problems), out[-3000:]))
+                 % ("\n".join(problems), out[-3000:]), to=1)
         print("  QA への差し戻しをコピーしました。タブ1に貼ってください")
         return
     whole = {f.split(".")[0] for f in fails if "." not in f}
@@ -456,7 +502,7 @@ def step2():
     save_state(st)
     t = st["task"]
     set_clip("%s\n\n---\n## 共通前提\n%s\n\n## 今回のタスク\n%s\n\n## 通すテスト（変更禁止）\n%s\n\n## 対象ファイル（今の全文）\n%s"
-             % (skill("2_CODER.md"), t["common"], t["block"], full(new), full(t["files"])))
+             % (skill("2_CODER.md"), t["common"], t["block"], full(new), full(t["files"])), to=2)
     print("[OK] 赤を確認し、テストを固定しました（新しいテスト %d 本、期待 %d 本）。ログ: %s"
           % (len(ids), st["base_ran"] + len(ids), lp))
     print("  実装への依頼をコピーしました。タブ2に貼り、返事をコピーしてから [3]")
@@ -474,6 +520,7 @@ def step3():
     allowed = st["task"]["files"]
     if not fs:
         print("[STOP] `# === FILE: companion/... ===` のブロックがありません")
+        print("  ``` の線で囲むか、線なしなら1行目がその FILE 行で、残りが説明文の混ざらない Python の全文にしてください")
         return
     cheats, unreadable, nodoc = [], [], []
     for rel, body in fs:
@@ -496,7 +543,7 @@ def step3():
         if nodoc:
             msg.append("docstring（意図: なぜそうするか）のない新しい関数・クラス: %s" % ", ".join(nodoc))
         set_clip("保存の前の確認で次の問題がありました。対象ファイルの全文を `# === FILE: companion/... ===` の形で出し直してください。\n\n%s"
-                 % "\n".join(msg))
+                 % "\n".join(msg), to=2)
         print("[NG] " + "\n[NG] ".join(msg) + "\n  書いていません（%d 回目）。差し戻しをコピーしました。タブ2に貼ってください" % st["retry"])
         return
     for c in cheats:
@@ -533,7 +580,7 @@ def step3():
         st["retry"] += 1
         save_state(st)
         set_clip("機械の確認で次の問題がありました。対象ファイルの全文を出し直してください。\n\n%s\n\n```text\n%s\n```"
-                 % ("\n".join(problems), out[-4000:]))
+                 % ("\n".join(problems), out[-4000:]), to=2)
         print("[NG] " + "\n[NG] ".join(problems) + "\n  元に戻しました（%d 回目）。ログ: %s" % (st["retry"], lp))
         print("  差し戻しをコピーしました。タブ2に貼ってください")
         return
@@ -545,7 +592,7 @@ def step3():
     t = st["task"]
     set_clip("%s\n\n---\n## 共通前提\n%s\n\n## タスク\n%s\n\n## 差分（追跡しているファイル）\n```diff\n%s\n```\n\n## 新しいファイルの全文\n%s\n\n## テストの全文\n%s\n\n## テストの結果（%d 本）\n```text\n%s\n```"
              % (skill("3_AUDITOR.md"), t["common"], t["block"], diff, full(newfiles) or "(なし)",
-                full(st["new_tests"]), ran, out[-3000:]))
+                full(st["new_tests"]), ran, out[-3000:]), to=3)
     print("[PASS] %d 本 OK。監査パックをコピーしました。タブ3に貼ってください。ログ: %s" % (ran, lp))
 
 
@@ -561,7 +608,7 @@ def step4():
     st["retry"] += 1
     st["phase"] = 2
     save_state(st)
-    set_clip("監査で次の指摘を受けました。すべて直したうえで、対象ファイルの全文を `# === FILE: companion/... ===` の形で出してください。\n\n%s" % msg)
+    set_clip("監査で次の指摘を受けました。テストは固定なので変えないでください。companion/ のコードで直せる指摘を直し、変えた点ごとに意図を1行書いたうえで、対象ファイルの全文を `# === FILE: companion/... ===` の形で出してください。テストを足さないと直せない指摘は直さずに、最後に「次のタスクで足すテスト:」として書いてください。\n\n%s" % msg, to=2)
     print("[OK] 指摘をコピーしました（%d 回目）。タブ2に貼り、返事をコピーしてから [3]" % st["retry"])
 
 
@@ -671,6 +718,22 @@ def step_selftest():
             bad.append("probe new module not accepted")
     finally:
         shutil.rmtree(probe, ignore_errors=True)
+    hdr = "# === FILE: companion/x.py ===\n"
+    code_ok = 'def f():\n    """why"""\n    return 1\n'
+    want = [("companion/x.py", code_ok)]
+    if blocks("```python\n" + hdr + code_ok + "```\n") != want:
+        bad.append("blocks fenced")
+    if blocks("\ufeff" + hdr + code_ok) != want:
+        bad.append("blocks bare")
+    if blocks((hdr + code_ok).replace("\n", "\r\n")) != want:
+        bad.append("blocks bare crlf")
+    for junk in ("以上です。\n", "以上です\n", "This adds f.\n"):
+        if blocks(hdr + code_ok + "\n" + junk):
+            bad.append("blocks bare prose %r" % junk)
+    if blocks("以下が全文です。\n" + hdr + code_ok):
+        bad.append("blocks bare no header")
+    if blocks(hdr + code_ok + "```\n"):
+        bad.append("blocks bare stray fence")
     ts = all_tasks()
     if not ts:
         bad.append("no tasks")
