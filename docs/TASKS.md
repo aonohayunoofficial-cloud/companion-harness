@@ -2,7 +2,7 @@
 
 ## 共通前提（ハーネスが毎回添付する）
 - プロジェクト: デスクトップAIコンパニオンの「頭」（A:\workspace\companion\、Python 3.15、Windows）。正の記録は docs\STATUS.md と docs\specs\SPEC-AGENT-002_v2.3。
-- テスト: unittest（pytest は使わない）。`python -m unittest discover -s companion\tests -p "test_*.py"`。今の基準 366 本 OK（2026-12-14、TASK-14 のあと）。
+- テスト: unittest（pytest は使わない）。`python -m unittest discover -s companion\tests -p "test_*.py"`。今の基準 374 本 OK（2026-12-15、TASK-19 のあと）。
 - テストの約束: 新しいテストは直す前のコードで落ちること。既存のテストは書き換えない。書き込みは tests\ の下の一時フォルダー（tempfile.mkdtemp(dir=HERE)）だけ。ネットワーク、本物の Ollama・ComfyUI は使わない（MockLLM、偽の接続を使う）。skip は使わない。
 - 安全の約束（壊さない）: 門（gate.py と paths.yaml）を通らない書き込みをしない。外部の文章とエラーの本文を LLM に渡さない（理由の語だけ、SPEC-GATE-006）。L1 は承認カードを通す。施設名をコードに書かない。null の値を作らない（実測前の数を作らない）。
 - 触らない: harness\（R3 まで）、prompts\system.md（R3 の比較まで）、config\paths.yaml（タスクに書かれたときだけ）。
@@ -67,6 +67,7 @@
 - 種類: design
 - 目的・仕様:
   - 頭は、サーバーの複数のスレッド（ThreadingHTTPServer）と background のスレッド（ダウンロード）から呼ばれる。gpu_job（今は comfy_generate）が重なる道が実際にあるか、server.py のロックがターンを1本にしているかを確かめる。
+  - 確認（2026-12-15、design04_dump3）: server.py の Hub は頭の呼び出しをすべて1つのロックで順に通す（120・163・164 行目）。tick も同じロック（204 行目）。background のダウンロードの終わりも run_locked で同じロックを通る（head.py 518 行目）。残るのは、background のスレッドの中の処理と gpu_job が重なるかどうか。
   - 重なるなら、gpu_job をロックで1本に絞るなどの方針を決め、code のタスクにする。
   - background と gpu_job の両方の印を持つツールは今はない（_execute では background の分岐が先なので、両方持つと heavy_job が書かれない）。持たせないことを決まりにするかを決める。
 - 完了条件:
@@ -104,7 +105,8 @@
   - C5: comfy_generate が成功したとき、gpu_job でないツールが失敗したとき、heavy_job の開く保存に失敗したとき（state_save_failed）は report を出さない。
   - C6: report を出しても、LLM へのツール結果（result と error）は今のまま変わらない。ログ（A:\logs の jsonl）には kind=say・say_kind=report の行が1つ残り、その行にも例外の本文が入らない。
 
-### - [ ] TASK-04: 滞在の3レベルを頭にどう持つか決める
+### - [x] TASK-04: 滞在の3レベルを頭にどう持つか決める（完了 2026-12-15）
+- 結果（2026-12-15）: DESIGN.md v0.17 の「v0.17 追記」に書いた。作るのは TASK-21。free_model_api は TASK-05 の実測のあとで書く。
 - 種類: design
 - 目的・仕様:
   - BHV-068（在宅、プロセスを温めた状態、モデルを温めた状態）と BHV-070（5分か3往復で在宅へ）。施設の stay の値（idle_return_sec、turn_limit、free_model_api は null）を使う。参照は harness\ui\batch_runner.py の StayManager。
@@ -112,10 +114,39 @@
 - 完了条件:
   - code のタスク（1〜3 ファイル単位）が TASKS に足される。
 
+### - [ ] TASK-21: 滞在の3レベルを頭に持つ（TASK-04 で決めた形）
+- 種類: code
+- 目的・仕様:
+  - DESIGN.md v0.17 の「v0.17 追記」（2026-12-15）のとおり。BHV-068 / BHV-070。レベルの語は home・process_warm・model_warm。頭のメモリだけに持ち、current.json には書かない（起動したら home、理由の語は start）。
+  - 値は施設の一覧（self.facilities）から取る。installed が true で、stay の idle_return_sec と turn_limit がどちらも数の施設がちょうど1つのときだけ滞在を扱う。それ以外は home のまま何もしない。施設名をコードに書かない。
+  - 移り方: gpu_job ツールが実際に始まったら model_warm（理由 gpu_job_start）、終わったら成功でも失敗でも process_warm（理由 gpu_job_end）。process_warm で、process_warm になった時刻か、そのあとの最後の操作（ユーザーの発言か承認の返事）から idle_return_sec 秒以上たつと home（理由 idle）。gpu_job を呼ばないユーザーの発言が turn_limit 回続くと、その回のターンのあとで home（理由 conversation）。gpu_job を呼ぶと数え直す。
+  - レベルが変わったら、ログ（jsonl）に kind=stay の行を1つ書く（項目は level と reason だけ）。
+  - 頭に2つのメソッドを足す（テスターとプログラマーの共通の約束）: `stay_fields()` は {"stay": レベルの語, "stay_reason": 最後に変わった理由の語} を返す。`stay_tick()` は時計（self.clock）で無操作を判定し、レベルが変わったら True、変わらなければ False を返す。
+  - server.py: 接続したときとターンの終わりに送る state イベントに stay_fields() の中身を足す。Hub.tick() で stay_tick() が True のときだけ、stay_fields() の中身を持つ state イベントを1つ送る。頭にこの2つがないとき（偽の頭を使うテストなど）は今のまま動く（getattr で確かめる）。
+  - 新しいイベントの種類は足さない。頭のターンが返すイベントの並びは変えない（既存テストが並びを固定で確かめているため。test_r2e8 174 行目、test_tools_comfy 211 行目）。
+  - テストの作り方: 施設は companion/facilities/ にある installed: true の yaml を一時フォルダーに写し、stay の値だけ書き換えて cfg の facilities_dir に渡す。gpu_job ツールは、gpu_job の印を付けた偽のツールを tools に渡す（手本テストの形）。時間は差し替えた時計を進めて stay_tick() を直接呼ぶ。server は Hub を作り、tick() を直接呼んで送られたイベントを見る。
+  - 範囲外: 生成中の model_warm を体に届けること（今はターンの終わりにまとめて送る。実況 BHV-071 と一緒に R4 以降）、ComfyUI のプロセスの起動と終了、free_model_api（TASK-05）、連続生成（BHV-069）、条件に合う施設が2つ以上ある場合の選び方。監査はこれらを否の理由にせず「次のタスク:」に書く。
+  - 意図（2026-12-15）: 体（R6）がキャラの居場所を決めるための状態を、頭が1か所で持つ。時間の判定を1か所に集めるのは StayManager（harness\ui\batch_runner.py）と同じ理由（「5分のはずが10分残る」を防ぐ）。state イベントの項目にしたのは、ターンが返すイベントの並びを確かめる既存テストとぶつけないため。
+- 対象ファイル:
+  - `companion/head.py`
+  - `companion/server.py`
+- 手本テスト: `companion/tests/test_heavy_job_state.py`
+- 完了条件:
+  - 各合格条件に、直す前のコードで落ちるテストがあり、直したあと全テストが OK（基準 374＋新しい本数）。
+  - head.py と server.py の変更は合わせて小さく保つ（目安 100 行以内。人が読んで確かめられる大きさにするため）。
+- 合格条件:
+  - C1: 条件に合う施設が1つあるとき、gpu_job ツールが ok を返しても error を返しても、ターンのあとの stay_fields() は stay=process_warm、stay_reason=gpu_job_end で、ログに kind=stay の行が level=model_warm（reason=gpu_job_start）、level=process_warm（reason=gpu_job_end）の順に2行だけ増える。
+  - C2: process_warm のとき、process_warm になった時刻か最後の操作から idle_return_sec 秒未満で stay_tick() を呼ぶと False でレベルは変わらない。idle_return_sec 秒以上なら True を返して home（stay_reason=idle）になり、kind=stay の行が1行増える。home のときの stay_tick() は False。
+  - C3: process_warm のとき、gpu_job を呼ばないユーザーの発言が turn_limit 回続くと、その回のターンのあとで home（stay_reason=conversation）になる。turn_limit − 1 回では変わらない。途中で gpu_job を呼ぶと数え直す。
+  - C4: server: 接続したときとターンの終わりに体へ送る state イベントに stay と stay_reason が入る。Hub.tick() は、頭の stay_tick() が True のときだけ stay と stay_reason を持つ state イベントを1つ送り、False のときは送らない。
+  - C5: 施設がない（facilities_dir なし）か条件に合う施設が1つでないとき、gpu_job が始まらなかったとき（state_save_failed、llm_unload_failed）、門・L1 で止まったときは、レベルは変わらず kind=stay の行も増えない。頭のターンが返すイベントの並び（type と kind）は直す前と同じ。
+  - C6: レベルは current.json に書かない（新しく作った頭は home、stay_reason=start）。kind=stay のログ行と state イベントに入るのはレベルと理由の語だけ（例外の本文・パス・施設名を入れない）。
+
 ### - [ ] TASK-05: VRAM を実測する
 - 種類: manual
 - 目的・仕様:
   - 生成の前後と /free のあとの GPU メモリを、LLM の分と ComfyUI の分に分けて測る（STATUS 256 行目の残り）。
+  - /free で ComfyUI が手放した量が確かめられたら、施設の yaml の stay.free_model_api に "/free" を書く（TASK-04 決め5、2026-12-15。今は効き目を測っていないので null のまま）。
 - 完了条件:
   - 数値と測り方が STATUS に書かれる。
 

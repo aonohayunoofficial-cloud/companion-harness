@@ -85,11 +85,13 @@ RANK_RULES = """## 線引き（2026-12-15。機械が確かめる）
 - 案ごとに「- 重大度:」を 重大 / 大 / 中 / 小 のどれかで書く。重大: 門・承認・秘密の情報が漏れる、データが消える、頭が落ちる。大: 仕様に反する、使う人に見える誤動作。中: 失敗の道の穴（起きる道筋はあるが、まれ）。小: 読みやすさ・ログ・名前。
 - 案ごとに「- 困ること:」（使う人か開発で何が困るか）と「- 起きる道筋:」（どの入力・状態で起きるか。テストで再現できる形）を書く。道筋が分からない疑いは「- 起きる道筋: 不明」と書く（タスクにはならず、人が見る後回しの一覧に入る）。
 - 完了したタスクの改善のさらに改善（例: TASK-01→07→12→14）は、重大か大のときだけ出す。
+- 種類がテストの案（テストの抜け・甘さ）は、今のコードの不具合が起きる道筋で示せない限り、中までにする。[2] で毎回表示している「直す前でも通るテスト」は案にしない（2026-12-15）。
 - 改善案がなければ「改善案なし」とだけ書いてよい。無理に出さない。"""
 PM_RULES = """## PM の線引き（2026-12-15。機械が確かめる）
 - タスク案ごとに「- 重大度:」「- 困ること:」「- 起きる道筋:」を書く（もとの案から引き継ぐ）。
 - 重大と大は件数の上限なし。中と小は1回で合わせて2件まで。3件目からはタスクにせず「後回し: 題名 - 理由」の行にする（機械が quality/backlog.txt にためる。R2d の区切りで人が見る）。
 - 起きる道筋が「不明」の案はタスクにせず「後回し: 題名 - 道筋が不明」にする。
+- 種類がテストのもとの案は、今のコードの不具合を起きる道筋で示していない限り、品質管理が大と書いていても中として扱う（2026-12-15）。
 - 重大と大が合わせて5件以上になったら、ランクが高すぎないか見直してから出す（機械も注意を出す）。"""
 
 
@@ -875,6 +877,28 @@ def finish(st, record):
         print("  次: [1] で次のタスク。品質管理に見せるなら [K]")
 
 
+def fix_record_date(record):
+    """2026-12-15: put today's date in the record heading and the 日付 line.
+    Intent: the AIs date records by their own sense of the day (the TASK-03 and TASK-19
+    records were written as 2026-12-14 on 2026-12-15). The harness knows the day, so it writes it."""
+    t = today()
+    new = re.sub(r"^(##[ \t]+)\d{4}-\d{2}-\d{2}", lambda m: m.group(1) + t, record, count=1, flags=re.M)
+    return re.sub(r"^([ \t]*-[ \t]*日付[ \t]*[:：][ \t]*)\d{4}-\d{2}-\d{2}", lambda m: m.group(1) + t, new, flags=re.M)
+
+
+_finish_keep_date = finish
+
+
+def finish(st, record):
+    """2026-12-15: the finish above, with the record date fixed to today first (see fix_record_date)."""
+    if isinstance(record, str):
+        fixed = fix_record_date(record)
+        if fixed != record:
+            print("  記録の日付を今日（%s）に直しました（AI が書いた日付が違っていたため）" % today())
+        record = fixed
+    return _finish_keep_date(st, record)
+
+
 def next_step():
     if not STATE.exists():
         print("[STOP] 進行中のタスクがありません。[1] で始めてください")
@@ -1216,6 +1240,10 @@ def selftest():
         bad.append("pre_text")
     if sorted(parse_roles(read(ROLES))) != [1, 2, 3, 4, 5]:
         bad.append("roles.txt")
+    # 2026-12-15: a record dated on the wrong day is fixed to today (dates in the body stay)
+    if (fix_record_date("## 2000-01-01 TASK-01 t\n- 日付: 2000-01-01\n- 意図: 2000-01-01 のこと\n")
+            != "## %s TASK-01 t\n- 日付: %s\n- 意図: 2000-01-01 のこと\n" % (today(), today())):
+        bad.append("fix_record_date")
     print("SELFTEST %s tasks=%d selectable=%s" % ("OK" if not bad else "NG: " + "; ".join(bad), len(ts),
                                                  ",".join(t["id"] for t in ts if selectable(t)) or "なし"))
 
