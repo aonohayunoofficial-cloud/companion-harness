@@ -1,27 +1,18 @@
-"""runner.py - 3AI harness (2026-12-13).
+"""runner.py - 5AI harness v2 (2026-12-14).
 
-Intent: QA writes tests, the coder writes code, the auditor checks; this file is the
-machine in the middle. It enforces the project rules that the AIs could break:
-tests fail before the change (red), tests are locked by sha256, only the task's
-files are written, the test count is checked by addition, code is shown before it
-runs (go), failures are rolled back, and every finished task is committed and pushed.
-
-2026-12-13 (2): [1] opens a checklist window (pick_task.ps1) so the human sees every
-task, its kind and which are done, and chooses. The intent rule is checked by machine
-for every AI: new tests and new functions need a docstring, and the STATUS record
-needs a date, the intent and the lesson.
-
-2026-12-13 (3): the red step stops when it proves nothing: zero unittest tests, test
-functions outside a class, or an import error other than a module the task will create.
-The self-test runs unittest on a scratch folder to check how its output is read.
-
-2026-12-13 (4): every text for a tab is also written to .ai_harness/outbox/
-(1_to_tester.md, 2_to_programmer.md, 3_to_auditor.md; dated copies in logs/), so a long
-request can be attached as a file and is not lost when the clipboard is overwritten.
-A reply without ``` fences is accepted only when its first line is the FILE line and
-the rest is clean Python (it parses and has no bare-name line, i.e. no stray prose).
+Intent: a finite flow. The pass criteria (C1..) are fixed in TASKS.md before any code. The
+tester writes tests and the machine proves they fail first (red); the programmer writes the
+code; the machine runs every test; the auditor answers pass/fail per criterion plus the
+safety items S1-S5. One fix is allowed; a fail after the fix ends the task as failed, so a
+human fixes the spec instead of the AIs arguing forever. Ideas for improvement never block:
+they are stocked in quality/ (auditor notes, tab 4) and the PM (tab 5) turns them into
+unapproved tasks that a human approves with [V].
+The human only presses keys: every step prints the one next action, every text for a tab is
+also in outbox/, every reply read is copied to logs/, and confirmations are y + Enter.
+A reply may also be placed in inbox/<tab>.md instead of the clipboard.
 """
 import ast
+import difflib
 import hashlib
 import json
 import os
@@ -29,44 +20,69 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 H = ROOT / ".ai_harness"
-SK = H / "skills"
-LOGS = H / "logs"
-BAK = H / "backups"
-STATE = H / "current_task.json"
-LOCK = H / "test_hashes.json"
+LOGS, BAK, OUTBOX, INBOX, QUAL = H / "logs", H / "backups", H / "outbox", H / "inbox", H / "quality"
+STATE, LOCK, SIDE = H / "current_task.json", H / "test_hashes.json", H / "side_task.json"
 CLIP = H / "_clip_buf.txt"
-PICK_PS = H / "pick_task.ps1"
-PICK_IN = H / "_pick_in.json"
-PICK_OUT = H / "_pick_out.txt"
-QUEUE = H / "queue.json"
-OUTBOX = H / "outbox"
-OUT_NAMES = {1: "1_to_tester.md", 2: "2_to_programmer.md", 3: "3_to_auditor.md"}
-TASKS = ROOT / "docs" / "TASKS.md"
-STATUS = ROOT / "docs" / "STATUS.md"
-TESTS = "companion/tests/"
-SRC = "companion/"
-MAX_RETRY = 3
-CHEATS = [
-    (r"\bskipTest\s*\(", "skipTest"),
-    (r"@unittest\.skip", "unittest.skip"),
-    (r"\bskipIf\b|\bskipUnless\b", "skipIf / skipUnless"),
-    (r"expectedFailure", "expectedFailure"),
-    (r"pytest\.skip|pytest\.mark\.skip", "pytest skip"),
-    (r"except[^\n:]*:\s*pass\b", "except: pass"),
-]
-TASK_ANY_RX = re.compile(r"^### - \[([ x])\] (TASK-\d+): (.+)$", re.M)
-FENCE_RX = re.compile(r"```[^\n]*\n(.*?)```", re.S)
+PICK_PS, PICK_IN, PICK_OUT = H / "pick_task.ps1", H / "_pick_in.json", H / "_pick_out.txt"
+TASKS, STATUS = ROOT / "docs" / "TASKS.md", ROOT / "docs" / "STATUS.md"
+TESTS, SRC = "companion/tests/", "companion/"
+MACHINE_RETRY = 3
+FORMAT_RETRY = 2
+FENCE = "`" * 3
+TABS = {1: ("テスター", "1_to_tester.md"), 2: ("プログラマー", "2_to_programmer.md"),
+        3: ("監査", "3_to_auditor.md"), 4: ("品質管理", "4_to_quality.md"), 5: ("PM", "5_to_pm.md")}
+PHASE_TAB = {"tester": 1, "coder": 2, "fix": 2, "audit": 3, "reaudit": 3}
+SAFETY = [["S1", "門（gate.py と paths.yaml）と承認を迂回していない"],
+          ["S2", "外部の文章と例外の本文を LLM に渡していない（型の名前・理由の語だけ）"],
+          ["S3", "current.json の保存（_save_state、rename による置き換え）を壊していない"],
+          ["S4", "ファイル・LLM を降ろす処理・スレッドの後始末に漏れがない"],
+          ["S5", "新しい関数・クラスの docstring と、変えた行のコメントに意図がある"]]
+R1 = ["R1", "修正の差分が、ほかの合格条件と既存の動きを壊していない"]
+CHEATS = [(r"\bskipTest\s*\(", "skipTest"), (r"@unittest\.skip", "unittest.skip"),
+          (r"\bskipIf\b|\bskipUnless\b", "skipIf / skipUnless"), (r"expectedFailure", "expectedFailure"),
+          (r"pytest\.skip|pytest\.mark\.skip", "pytest skip"), (r"except[^\n:]*:\s*pass\b", "except: pass")]
+TASK_RX = re.compile(r"^### - \[([ x])\] (TASK-\d+): (.+)$", re.M)
+NEW_RX = re.compile(r"^### - \[ \] TASK-NEW: (.+)$", re.M)
+FENCE_RX = re.compile(FENCE + r"[^\n]*\n(.*?)" + FENCE, re.S)
+FILE_RX = re.compile(r"^#\s*===\s*FILE:\s*(\S+)\s*===\s*$")
 DATE_RX = re.compile(r"\d{4}-\d{2}-\d{2}")
+CRIT_RX = re.compile(r"^[ \t]*-[ \t]*(C\d+)[ \t]*[:：][ \t]*(.+)$", re.M)
+PHASE_JA = {"tester": "テスターの返事待ち", "coder": "プログラマーの返事待ち", "fix": "プログラマーの修正待ち（1回だけ）",
+            "audit": "監査の返事待ち", "reaudit": "修正の再監査待ち", "failed": "不合格で停止中"}
+NEXT_JA = {
+    "tester": "タブ1（テスター）に依頼を貼る（または outbox の 1_to_tester.md を添付）→ 返事を「返事全体のコピー」でコピー → [N]",
+    "coder": "タブ2（プログラマー）に依頼を貼る（または 2_to_programmer.md を添付）→ 返事全体をコピー → [N]",
+    "fix": "タブ2（プログラマー）に修正の依頼を貼る（または 2_to_programmer.md を添付）→ 返事全体をコピー → [N]",
+    "audit": "タブ3（監査）に監査パックを貼る（または 3_to_auditor.md を添付）→ 返事全体をコピー → [N]",
+    "reaudit": "タブ3（監査）に再監査パックを貼る（または 3_to_auditor.md を添付）→ 返事全体をコピー → [N]",
+    "failed": "理由を読み、[X] で片付けてから TASKS.md の仕様（合格条件）を直す"}
+FORMAT_AUDIT = """## 返事の形（機械が読むので厳守）
+- 1行目: PASS か FAIL（英字だけ。前に何も置かない）
+- 2行目から: 項目ごとに1行。「C1: 合」または「C1: 否 - 理由（ファイルと行）」。下の一覧の項目を全部、1つずつ書く。
+- 否にしてよいのは、その項目に反しているときと、今回の変更で既存の動きが壊れたと具体的に示せるときだけ。それ以外の気づき（改善案、足したいテスト、確認できなかったこと）は否にせず、最後の「次のタスク:」の下に書く。
+- 項目同士が両立せず、どう直しても満たせないときは FAIL にし、「両立しない: C? と C?」と書く。
+- PASS のときは、項目の行のあとに STATUS の記録を次の形で書く（「…」は必ず中身に書き換える）:
+## YYYY-MM-DD TASK-xx 題名
+- 日付: …
+- 意図: …
+- やったこと: …
+- テスト: …（本数の足し算）
+- 教訓: …（なければ「なし」）
+- 最後に（あれば）「次のタスク:」の行を置き、その下に箇条書き。重大なセキュリティの問題は「重大度: 重大」と書く。
+- 返事は日本語（1行目と項目の番号だけ英字）。"""
 
 
 def stamp():
     return datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def today():
+    return datetime.now().strftime("%Y-%m-%d")
 
 
 def read(p):
@@ -92,21 +108,34 @@ def git(*args):
     return r.returncode, r.stdout
 
 
-def set_clip(text, to=None):
-    """Copy text to the clipboard (through CLIP).
-    Intent (2026-12-13 (4)): a text for a tab (to=1 tester, 2 programmer, 3 auditor) is also
-    written to outbox/ (overwritten each time) and a dated copy goes to logs/, so the human
-    can attach a file instead of pasting a long text into the chat, and the request is not
-    lost when the clipboard is overwritten by something else."""
-    CLIP.write_text(text, encoding="utf-8", newline="\n")
-    if to in OUT_NAMES:
-        OUTBOX.mkdir(parents=True, exist_ok=True)
-        out = OUTBOX / OUT_NAMES[to]
-        out.write_text(text, encoding="utf-8", newline="\n")
-        log("to%d" % to, text)
-        print("  添付用のファイル: %s" % out)
+def log(name, text):
+    LOGS.mkdir(parents=True, exist_ok=True)
+    p = LOGS / ("%s_%s.log" % (stamp(), name))
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def ask(msg):
+    """y + Enter only. Intent: the human confirms every write with one key, no words to type."""
+    return input(msg + "  [y で進む / それ以外でやめる]: ").strip().lower() == "y"
+
+
+def copy_file(p):
     subprocess.run(["powershell", "-NoProfile", "-Command",
-                    "Get-Content -LiteralPath '%s' -Raw -Encoding UTF8 | Set-Clipboard" % CLIP], check=True)
+                    "Get-Content -LiteralPath '%s' -Raw -Encoding UTF8 | Set-Clipboard" % p], check=True)
+
+
+def send(to, text):
+    """Write a text for tab `to` to outbox/ (overwritten), copy it, and keep a dated log.
+    Intent: a request is never lost when the clipboard changes; it can be attached as a file."""
+    role, name = TABS[to]
+    OUTBOX.mkdir(parents=True, exist_ok=True)
+    p = OUTBOX / name
+    p.write_text(text, encoding="utf-8", newline="\n")
+    CLIP.write_text(text, encoding="utf-8", newline="\n")
+    copy_file(CLIP)
+    log("to%d" % to, text)
+    print("  タブ%d（%s）宛て: %s（クリップボードにも入れました）" % (to, role, p))
 
 
 def get_clip():
@@ -116,15 +145,26 @@ def get_clip():
     return r.stdout or ""
 
 
-def log(name, text):
-    p = LOGS / ("%s_%s.log" % (stamp(), name))
-    p.write_text(text, encoding="utf-8")
-    return p
+def receive(n):
+    """The reply from tab n: inbox/<n>.md if present, else the clipboard. Always logged.
+    Intent: a stop can be examined from the log; our own request copied by mistake is caught."""
+    p = INBOX / ("%d.md" % n)
+    if p.exists():
+        t, src = read(p), "inbox"
+        shutil.move(str(p), str(LOGS / ("%s_inbox%d.md" % (stamp(), n))))
+    else:
+        t, src = get_clip(), "クリップボード"
+    lp = log("from%d" % n, t)
+    print("  読んだもの: %s（%d 文字）。控え: %s" % (src, len(t), lp.name))
+    first = t.lstrip("\ufeff \r\n").split("\n", 1)[0]
+    if not t.strip():
+        raise SystemExit("[STOP] 空でした。タブ%d の返事を「返事全体のコピー」でコピーしてから押してください" % n)
+    if first.startswith("【タブ") and ("依頼" in first or "差し戻し" in first or "パック" in first):
+        raise SystemExit("[STOP] コピーされているのは、こちらから送る依頼です。タブ%d の返事をコピーしてから押してください" % n)
+    return t
 
 
 def load_state():
-    if not STATE.exists():
-        raise SystemExit("[STOP] 先に [1] を実行してください")
     return json.loads(STATE.read_text(encoding="utf-8"))
 
 
@@ -132,8 +172,15 @@ def save_state(st):
     STATE.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def skill(name):
-    return (SK / name).read_text(encoding="utf-8")
+def load_side():
+    try:
+        return json.loads(read(SIDE) or "{}")
+    except ValueError:
+        return {}
+
+
+def save_side(s):
+    SIDE.write_text(json.dumps(s, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def safe_rel(rel):
@@ -141,8 +188,8 @@ def safe_rel(rel):
 
 
 def parse_block(block):
-    """Kind, target files and sample test of one task block. Only paths under companion/
-    (tests/ for the sample) are taken, so a task text cannot point the writer elsewhere."""
+    """Kind, target files, sample test, criteria and approval of one task block. Only paths
+    under companion/ are taken, so a task text cannot point the writer elsewhere."""
     kind = re.search(r"^- 種類:\s*(\w+)", block, re.M)
     files, sample, sec = [], None, None
     for line in block.splitlines():
@@ -154,14 +201,15 @@ def parse_block(block):
             elif (sec == "対象ファイル" and rel.startswith(SRC) and not rel.startswith(TESTS)
                   and safe_rel(rel) and rel not in files):
                 files.append(rel)
-    return (kind.group(1) if kind else ""), files, sample
+    crit = [[m.group(1), m.group(2).strip()] for m in CRIT_RX.finditer(block)]
+    pending = bool(re.search(r"^- 承認:\s*未", block, re.M))
+    return (kind.group(1) if kind else ""), files, sample, crit, pending
 
 
 def all_tasks():
-    """Every task in TASKS.md, done or not. Only TASKS.md holds 'done' (the [x] mark),
-    so the window and the runner cannot disagree."""
+    """Every task in TASKS.md. Only TASKS.md holds 'done' ([x]) and 'approved'."""
     text = read(TASKS)
-    heads = list(TASK_ANY_RX.finditer(text))
+    heads = list(TASK_RX.finditer(text))
     if not heads:
         return []
     common = text[:heads[0].start()].strip()
@@ -173,51 +221,37 @@ def all_tasks():
         rest = text[m.end():]
         end = re.search(r"^#{2,3} ", rest, re.M)
         block = (m.group(0) + (rest[:end.start()] if end else rest)).strip()
-        kind, files, sample = parse_block(block)
-        out.append({"id": m.group(2), "title": m.group(3).strip(), "done": m.group(1) == "x",
-                    "common": common, "block": block, "kind": kind, "files": files, "sample": sample})
+        kind, files, sample, crit, pending = parse_block(block)
+        out.append({"id": m.group(2), "title": m.group(3).strip(), "done": m.group(1) == "x", "common": common,
+                    "block": block, "kind": kind, "files": files, "sample": sample, "crit": crit, "pending": pending})
     return out
 
 
-def find_task(want=None):
-    """First unfinished task, or the unfinished task with the given id."""
-    for t in all_tasks():
-        if not t["done"] and want in (None, t["id"]):
-            return t
-    if want:
-        raise SystemExit("[STOP] %s は未完了のタスクにありません" % want)
-    raise SystemExit("[DONE] 未完了のタスクはありません")
-
-
-def load_queue():
-    """Ids the human checked last time (only used to pre-check the window)."""
-    try:
-        q = json.loads(read(QUEUE) or "[]")
-    except ValueError:
-        return []
-    return [i for i in q if isinstance(i, str)]
+def selectable(t):
+    ids = [c[0] for c in t["crit"]]
+    return (not t["done"] and t["kind"] == "code" and not t["pending"] and t["files"]
+            and ids and len(ids) == len(set(ids)))
 
 
 def pick():
-    """Show the checklist window; return checked ids in TASKS.md order, None if cancelled.
-    Intent: the human sees all tasks and chooses; the window never writes TASKS.md.
-    The window script is ASCII only and every Japanese string comes in this JSON
-    (ensure_ascii), because PowerShell 5.1 reads a BOM-less .ps1 as Shift_JIS."""
-    queue = load_queue()
+    """Checklist window (pick_task.ps1). Returns checked ids, None if cancelled.
+    The window script is ASCII only; Japanese comes in this JSON (ensure_ascii)."""
     rows = []
     for t in all_tasks():
-        ok = (not t["done"]) and t["kind"] == "code"
+        ok = bool(selectable(t))
         if t["done"]:
             label = "%s [完了] %s" % (t["id"], t["title"])
+        elif t["pending"]:
+            label = "%s [承認待ち・[V] で承認] %s" % (t["id"], t["title"])
         elif t["kind"] != "code":
             label = "%s [%s・人が進める] %s" % (t["id"], t["kind"], t["title"])
+        elif not ok:
+            label = "%s [合格条件 C1… がない] %s" % (t["id"], t["title"])
         else:
-            label = "%s [code] %s（対象: %s）" % (t["id"], t["title"], ", ".join(t["files"]) or "なし")
-        rows.append({"id": t["id"], "label": label, "block": t["block"], "selectable": ok,
-                     "checked": ok and t["id"] in queue})
-    ui = {"title": "どのタスクを進めますか（チェックしたものを上から1つずつ）",
-          "hint": "行をクリックすると下に中身が出ます。[完了] と [人が進める] の行はチェックできません。",
-          "ok": "進める", "cancel": "やめる"}
+            label = "%s [code] %s（対象: %s、条件 %d 個）" % (t["id"], t["title"], ", ".join(t["files"]), len(t["crit"]))
+        rows.append({"id": t["id"], "label": label, "block": t["block"], "selectable": ok, "checked": False})
+    ui = {"title": "どのタスクを進めますか（1つ選ぶ）",
+          "hint": "行をクリックすると下に中身が出ます。選べない行は理由が書いてあります。", "ok": "進める", "cancel": "やめる"}
     PICK_IN.write_text(json.dumps({"ui": ui, "tasks": rows}, ensure_ascii=True), encoding="ascii")
     if PICK_OUT.exists():
         PICK_OUT.unlink()
@@ -228,14 +262,11 @@ def pick():
     if r.returncode != 0 or not PICK_OUT.exists():
         raise SystemExit("[STOP] 窓を開けませんでした（exit %d）" % r.returncode)
     got = set(read(PICK_OUT).split())
-    ids = [row["id"] for row in rows if row["selectable"] and row["id"] in got]
-    QUEUE.write_text(json.dumps(ids), encoding="utf-8")
-    return ids
+    return [row["id"] for row in rows if row["selectable"] and row["id"] in got]
 
 
 def defs(text):
-    """(all names, names without docstring) of top-level and class-level defs.
-    Intent rule (2026-12-13): every AI writes why; the machine checks the docstring exists."""
+    """(all names, names without docstring) of top-level and class-level defs."""
     alln, nodoc = set(), set()
 
     def walk(nodes, prefix):
@@ -252,9 +283,7 @@ def defs(text):
 
 
 def labeled(draft, label):
-    """True if a line '- <label>: <text>' has real text. Intent (2026-12-13): the auditor's
-    template already holds the labels with '…', so the word alone proves nothing; a blank
-    value, or a value that starts with '…' / '...' (the template left as is), does not count."""
+    """True if a line '- <label>: <text>' has real text ('…' left from the template does not count)."""
     for m in re.finditer(r"^[ \t]*(?:-[ \t]*)?%s[ \t]*[:：][ \t]*(.*)$" % re.escape(label), draft, re.M):
         v = m.group(1).strip()
         if v and not v.startswith(("…", "...")):
@@ -263,8 +292,7 @@ def labeled(draft, label):
 
 
 def record_missing(draft):
-    """What the STATUS record lacks among date, intent and lesson (rule 2026-12-11, 12-13).
-    Each must be a filled '- 日付: / - 意図: / - 教訓:' line; the date line needs YYYY-MM-DD."""
+    """What the STATUS record lacks among date (YYYY-MM-DD), intent and lesson."""
     miss = []
     if not any(DATE_RX.search(m.group(1)) for m in re.finditer(r"^[ \t]*(?:-[ \t]*)?日付[ \t]*[:：](.*)$", draft, re.M)):
         miss.append("日付（YYYY-MM-DD）")
@@ -275,10 +303,9 @@ def record_missing(draft):
     return miss
 
 
-def run_tests(start=None):
-    """Run unittest discover on the project's tests (or on start, for the self-test probe)."""
+def run_tests():
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(start or (ROOT / TESTS)), "-p", "test_*.py"],
+    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(ROOT / TESTS), "-p", "test_*.py"],
                        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     out = (r.stdout or "") + (r.stderr or "")
     ran = re.findall(r"^Ran (\d+) tests?", out, re.M)
@@ -287,19 +314,15 @@ def run_tests(start=None):
 
 
 def failed_ids(bad):
-    """'mod.Class.test' ids; an import error gives the module name alone."""
     return {name if where.startswith("unittest.loader") else where for name, where in bad}
 
 
 def red_problems(stems, ids, top_tests, fails, out, ok_missing):
-    """Problems of the red step (new tests written, code not changed yet).
-    Intent (2026-12-13): a red that proves nothing must stop. Zero unittest tests (pytest
-    style), test functions outside a class (unittest never runs them) and an import error
-    are not a real red, because no code change can make them meaningful. The one import
-    error accepted is a module the task itself will create (ok_missing)."""
+    """Problems of the red step. A red that proves nothing (zero tests, tests outside a class,
+    an import error other than a module the task creates) must stop."""
     problems = []
     if not ids:
-        problems.append("unittest のテスト（TestCase のクラスの中の test で始まるメソッド）が1本もない（pytest は使えない）")
+        problems.append("unittest のテスト（TestCase のクラスの中の test で始まるメソッド）が1本もない")
     if top_tests:
         problems.append("クラスの外のテスト関数（unittest では走らない）: %s" % ", ".join(top_tests))
     old_fail = {f for f in fails if f.split(".")[0] not in stems}
@@ -309,8 +332,7 @@ def red_problems(stems, ids, top_tests, fails, out, ok_missing):
     if load_bad:
         missing = {m.split(".")[-1] for m in re.findall(r"No module named '([\w.]+)'", out)}
         if not missing or not missing <= ok_missing:
-            problems.append("読み込みエラー: %s（赤とは数えない。まだ無いモジュールとして読み込めるのは対象の新しいファイル %s だけ。見つからないモジュール: %s）"
-                            % (", ".join(load_bad), ", ".join(sorted(ok_missing)) or "なし", ", ".join(sorted(missing)) or "なし"))
+            problems.append("読み込みエラー: %s（見つからないモジュール: %s）" % (", ".join(load_bad), ", ".join(sorted(missing)) or "なし"))
     for s in sorted(stems):
         if not any(f.split(".")[0] == s for f in fails):
             problems.append("直す前のコードで1本も落ちない: %s" % s)
@@ -332,29 +354,24 @@ def test_hashes():
 
 
 def blocks(md):
-    """(path, body) of each '# === FILE: path ===' block. Fenced blocks first; when there is
-    none, the whole reply may be one bare file (bare_block)."""
+    """(path, body) of each '# === FILE: path ===' block; fenced first, else one bare file."""
     out = []
-    for b in FENCE_RX.findall(md):
+    for b in FENCE_RX.findall(md.replace("\r\n", "\n")):
         lines = b.split("\n")
-        m = re.match(r"^#\s*===\s*FILE:\s*(\S+)\s*===\s*$", lines[0].strip())
+        m = FILE_RX.match(lines[0].strip())
         if m:
             out.append((m.group(1).replace("\\", "/"), "\n".join(lines[1:]).rstrip() + "\n"))
     return out or bare_block(md)
 
 
 def bare_block(md):
-    """One file given without ``` fences, or [].
-    Intent (2026-12-13 (4)): some copy buttons drop the fences and adding them by hand
-    failed, so a bare reply is accepted, but only when the first line is the FILE line and
-    the rest is clean Python: it must parse, and no top-level line may be a bare name
-    (a prose line such as '以上です' parses as a name). Anything else returns [] and the
-    step stops, so prose cannot slip into a source file."""
+    """One file without fences, only when line 1 is the FILE line and the rest is clean
+    Python (it parses, and no top-level line is a bare name such as stray prose)."""
     text = md.replace("\r\n", "\n").lstrip("\ufeff").strip("\n")
-    if not text or "```" in text:
+    if not text or FENCE in text:
         return []
     lines = text.split("\n")
-    m = re.match(r"^#\s*===\s*FILE:\s*(\S+)\s*===\s*$", lines[0].strip())
+    m = FILE_RX.match(lines[0].strip())
     if not m:
         return []
     body = "\n".join(lines[1:]).rstrip() + "\n"
@@ -367,6 +384,24 @@ def bare_block(md):
     return [(m.group(1).replace("\\", "/"), body)]
 
 
+def why_no_block(md):
+    """A one-line reason why no FILE block was found (shown instead of a bare STOP)."""
+    t = md.replace("\r\n", "\n")
+    n = t.count(FENCE)
+    if not re.search(r"^\s*#\s*===\s*FILE:", t, re.M):
+        return "`# === FILE: companion/... ===` の行がない（コードの部分がコピーされていない）"
+    if n % 2 == 1:
+        return "コードを囲む線（%s）が片方しかない。返事が途中で切れているか、一部だけコピーした" % FENCE
+    if n == 0:
+        bare = t.lstrip("\ufeff").strip("\n").split("\n", 1)[1] if "\n" in t.strip("\n") else ""
+        try:
+            ast.parse(bare)
+            return "線がなく、1行目が FILE 行でない（説明文が先にある）。返事全体をコピーすると線が付きます"
+        except SyntaxError as e:
+            return "線がなく、Python として %s 行目で読めない（途中で切れたか説明文が混ざった）" % ((e.lineno or 0) + 1)
+    return "FILE 行が線の中の1行目にない"
+
+
 def outline(rel):
     p = ROOT / rel
     if not p.exists():
@@ -377,189 +412,268 @@ def outline(rel):
 
 
 def full(rels):
-    return "\n\n".join("```python\n# === FILE: %s ===\n%s```" % (r, read(ROOT / r) or "# (新規)\n") for r in rels)
+    return "\n\n".join("%spython\n# === FILE: %s ===\n%s%s" % (FENCE, r, read(ROOT / r) or "# (新規)\n", FENCE) for r in rels)
 
 
-def step0():
-    """List every task and its state without touching the clipboard."""
-    _, head = git("rev-parse", "--short", "HEAD")
-    print("HEAD=%s" % head.strip())
-    q = load_queue()
+def items(lst):
+    return "\n".join("- %s: %s" % (i, s) for i, s in lst)
+
+
+def find(tid):
     for t in all_tasks():
-        mark = "完了" if t["done"] else ("選択中" if t["id"] in q else "未")
-        print("  [%s] %s (%s) %s" % (mark, t["id"], t["kind"], t["title"]))
-        if not t["done"] and t["kind"] == "code":
-            print("        対象: %s  手本: %s" % (", ".join(t["files"]), t["sample"]))
-    if STATE.exists():
-        st = json.loads(STATE.read_text(encoding="utf-8"))
-        print("進行中: %s phase=%s retry=%s" % (st["task"]["id"], st["phase"], st["retry"]))
+        if t["id"] == tid:
+            return t
+    raise SystemExit("[STOP] %s が TASKS.md にありません" % tid)
 
 
-def step1():
+def tester_req(t):
+    sample = ""
+    if t["sample"]:
+        sample = "\n## 手本の既存テスト（形の参考。写さない）\n%spython\n%s%s\n" % (FENCE, read(ROOT / t["sample"]), FENCE)
+    return ("【タブ1 テスター への依頼】%s\n\n前置きのルールで、下の合格条件をすべて確かめる unittest のテストを書いてください。"
+            "各テストの docstring に、どの条件（C番号）を確かめるかと、なぜかを書いてください。\n\n"
+            "## 共通前提\n%s\n\n## タスク\n%s\n\n## 合格条件\n%s\n\n## 対象ファイルの関数とクラスの一覧（中身は見せない）\n%stext\n%s%s\n%s"
+            % (t["id"], t["common"], t["block"], items(t["crit"]), FENCE, "".join(outline(r) for r in t["files"]), FENCE, sample))
+
+
+def coder_req(st):
+    t = st["task"]
+    return ("【タブ2 プログラマー への依頼】%s\n\n前置きのルールで、合格条件を満たし、テストがすべて通るように対象ファイルを直してください。"
+            "対象ファイルの全文を1行目 `# === FILE: companion/... ===` の形で出し、最後に変えた点ごとの意図を1行ずつ書いてください。\n\n"
+            "## 共通前提\n%s\n\n## タスク\n%s\n\n## 合格条件\n%s\n\n## 安全の項目（監査が見る）\n%s\n\n## 通すテスト（変更禁止）\n%s\n\n## 対象ファイル（今の全文）\n%s"
+            % (t["id"], t["common"], t["block"], items(t["crit"]), items(SAFETY), full(st["new_tests"]), full(t["files"])))
+
+
+def fix_req(st):
+    t = st["task"]
+    return ("【タブ2 プログラマー への修正の依頼】%s（修正は1回だけ）\n\n監査で次の項目が「否」でした。この項目だけを直し、それ以外は変えないでください。"
+            "テストは変えられません。対象ファイルの全文を `# === FILE: companion/... ===` の形で出し、変えた点ごとに意図を1行ずつ書いてください。"
+            "どう直しても他の条件と両立しないときは、コードを出さずに「両立しない: 理由」とだけ書いてください。\n\n## 否の項目\n%s\n\n## 合格条件（全体）\n%s\n\n## 対象ファイル（今の全文）\n%s"
+            % (t["id"], items(st["ng"]), items(t["crit"]), full(t["files"])))
+
+
+def audit_req(st, ran, out):
+    t = st["task"]
+    if st["phase"] == "reaudit":
+        diff = []
+        for rel in t["files"]:
+            a = read(Path(st["snap"][rel])).splitlines(keepends=True) if st["snap"].get(rel) else []
+            diff += difflib.unified_diff(a, read(ROOT / rel).splitlines(keepends=True), "before_fix/" + rel, "after_fix/" + rel)
+        judge = [[i, dict(t["crit"] + SAFETY).get(i, "")] for i, _ in st["ng"]] + [R1]
+        st["judge"] = [i for i, _ in judge]
+        return ("【タブ3 監査 への再監査パック】%s\n\n前回「否」だった項目と R1 だけを判定してください。それ以外は判定しません。\n\n%s\n\n## 判定する項目\n%s\n\n## 前回の否の理由\n%s\n\n## 修正の差分\n%sdiff\n%s\n%s\n\n## テストの結果（%d 本）\n%stext\n%s\n%s"
+                % (t["id"], FORMAT_AUDIT, items(judge), items(st["ng"]), FENCE, "".join(diff), FENCE, ran, FENCE, out[-2000:], FENCE))
+    tracked = [r for r in t["files"] if git("ls-files", "--error-unmatch", r)[0] == 0]
+    _, diff = git("diff", "--", *tracked) if tracked else (0, "")
+    newfiles = [r for r in t["files"] if r not in tracked and (ROOT / r).exists()]
+    st["judge"] = [i for i, _ in t["crit"] + SAFETY]
+    return ("【タブ3 監査 への監査パック】%s\n\n前置きのルールで、下の項目ごとに合か否を判定してください。\n\n%s\n\n## 判定する項目\n%s\n%s\n\n## タスク\n%s\n\n## 差分\n%sdiff\n%s\n%s\n\n## 新しいファイルの全文\n%s\n\n## テストの全文\n%s\n\n## テストの結果（%d 本）\n%stext\n%s\n%s"
+            % (t["id"], FORMAT_AUDIT, items(t["crit"]), items(SAFETY), t["block"], FENCE, diff, FENCE,
+               full(newfiles) or "(なし)", full(st["new_tests"]), ran, FENCE, out[-2000:], FENCE))
+
+
+def parse_verdict(text, ids):
+    """(verdict, {id: (ok, reason)}, missing). verdict is PASS, FAIL or None (format broken)."""
+    t = text.replace("\r\n", "\n").lstrip("\ufeff").strip()
+    first = t.split("\n", 1)[0].strip().strip("*`# ")
+    verdict = first if first in ("PASS", "FAIL") else None
+    got = {}
+    for m in re.finditer(r"^[ \t>*-]*\**(C\d+|S\d+|R\d+)\**[ \t]*[:：][ \t]*\**(合|否)\**(.*)$", t, re.M):
+        got.setdefault(m.group(1), (m.group(2) == "合", m.group(3).strip(" -—:：*")))
+    return verdict, got, [i for i in ids if i not in got]
+
+
+def split_reply(t):
+    """(STATUS record, notes for the stock) of an auditor reply."""
+    t = t.replace("\r\n", "\n")
+    m = re.search(r"^[ \t#*]*次のタスク.*$", t, re.M)
+    body, notes = (t[:m.start()], t[m.start():]) if m else (t, "")
+    r = re.search(r"^## .*$", body, re.M)
+    rest = notes.split("\n", 1)[1].strip() if "\n" in notes else ""
+    return (body[r.start():].strip() if r else ""), (notes.strip() if rest and rest not in ("なし", "- なし") else "")
+
+
+def stock(text, src):
+    QUAL.mkdir(parents=True, exist_ok=True)
+    p = QUAL / ("%s_%s.md" % (stamp(), src))
+    p.write_text("# %s %s\n\n%s\n" % (today(), src, text.strip()), encoding="utf-8", newline="\n")
+    print("  改善案をストックしました: %s" % p.name)
+
+
+def commit_push(paths, msg, quality=False):
+    """Stage exactly paths (+ quality/), check the stage, commit and push."""
+    git("add", "--", *paths)
+    if quality and QUAL.exists():
+        git("add", "-A", "--", ".ai_harness/quality")
+    _, staged = git("diff", "--cached", "--name-only")
+    got = {s.strip() for s in staged.split("\n") if s.strip()}
+    extra = sorted(s for s in got if s not in set(paths) and not s.startswith(".ai_harness/quality/"))
+    if extra or not got:
+        print("[STOP] ステージが予定と違う（コミットしていません）: %s" % (", ".join(extra) or "空"))
+        return False
+    if git("commit", "-q", "-m", msg)[0] != 0:
+        print("[STOP] git commit 失敗")
+        return False
+    rc, _ = git("push", "-q", "origin", "master")
+    h1, h2 = git("rev-parse", "HEAD")[1].strip(), git("rev-parse", "origin/master")[1].strip()
+    print("[DONE] HEAD=%s push_exit=%d origin_match=%s" % (h1[:7], rc, h1 == h2))
+    return True
+
+
+def status():
+    print("HEAD=%s" % git("rev-parse", "--short", "HEAD")[1].strip())
     if STATE.exists():
         st = load_state()
-        if st["phase"] >= 2:
-            print("[STOP] 進行中の %s があります（phase %s）。続きは [3]〜[5]。やめるときは、"
-                  "テスト %s と対象 %s を人が git で確かめてから %s を消してください"
-                  % (st["task"]["id"], st["phase"], st["new_tests"], st["task"]["files"], STATE))
-            return
-        if input("進行中の %s（phase 1、まだ何も書いていない）を捨てて選び直すなら go: "
-                 % st["task"]["id"]).strip() != "go":
-            print("[STOP] そのままにしました")
-            return
-        shutil.move(str(STATE), str(LOGS / ("%s_dropped_%s.json" % (stamp(), st["task"]["id"]))))
+        print("進行中: %s %s" % (st["task"]["id"], st["task"]["title"]))
+        print("段階  : %s" % PHASE_JA.get(st["phase"], st["phase"]))
+        if st["phase"] == "failed":
+            print("理由  : %s" % st.get("why", ""))
+        print(">> 次にやること: %s" % NEXT_JA.get(st["phase"], ""))
+    else:
+        print(">> 次にやること: [1] でタスクを選ぶ（品質管理は [K]、PM は [L]）")
+    side = load_side()
+    if side.get("quality"):
+        print("   品質管理: タブ4 の返事待ち（返事全体をコピーして [K]）")
+    if side.get("pm"):
+        print("   PM: タブ5 の返事待ち（返事全体をコピーして [L]）")
+    st_files = sorted(QUAL.glob("*.md")) if QUAL.exists() else []
+    if st_files:
+        hot = sum(1 for p in st_files if re.search(r"重大度\s*[:：]\s*重大", read(p)))
+        print("   改善案のストック: %d 件%s" % (len(st_files), "（うち要対応 %d 件）" % hot if hot else ""))
+    pend = [t["id"] for t in all_tasks() if t["pending"]]
+    if pend:
+        print("   承認待ち（PM 追加）: %s → [V]" % ", ".join(pend))
+
+
+def start():
+    if STATE.exists():
+        print("[STOP] 進行中のタスクがあります。[N] で続けるか、[X] で中止してください")
+        return
     ids = pick()
-    if ids is None:
+    if not ids:
         print("[STOP] やめました（何も書いていません）")
         return
-    if not ids:
-        print("[STOP] code のタスクが1つも選ばれていません")
-        return
-    t = find_task(ids[0])
-    print("[選択] %s（上から1つずつ）。今回: %s %s" % (" → ".join(ids), t["id"], t["title"]))
-    if t["kind"] != "code":
-        print("[STOP] %s は種類 %s です。人が進め、終わったら TASKS.md で [x] にしてください" % (t["id"], t["kind"]))
-        return
-    if not t["files"]:
-        print("[STOP] 対象ファイルがありません")
-        return
+    t = find(ids[0])
     ran, code, out, _ = run_tests()
     lp = log("base", out)
     if code != 0 or ran < 0:
-        print("[STOP] 今のテストが通らないので始めません: %s" % lp)
+        print("[STOP] 今のテストが通らないので始めません。ログ: %s" % lp)
         return
-    _, head = git("rev-parse", "--short", "HEAD")
-    save_state({"task": t, "head": head.strip(), "base_ran": ran, "retry": 0, "phase": 1,
-                "new_tests": [], "new_count": 0})
-    sample = ""
-    if t["sample"]:
-        sample = "\n## 手本の既存テスト（形の参考。写さず、このタスク用に書く）\n```python\n%s```\n" % read(ROOT / t["sample"])
-    set_clip("%s\n\n---\n## 共通前提\n%s\n\n## 今回のタスク\n%s\n\n## 対象ファイルの関数とクラスの一覧（中身は見せない）\n```text\n%s```\n%s"
-             % (skill("1_QA.md"), t["common"], t["block"], "".join(outline(r) for r in t["files"]), sample), to=1)
-    print("[OK] %s: QA への依頼をコピーしました（基準 %d 本）。タブ1に貼り、返事をコピーしてから [2]" % (t["id"], ran))
+    save_state({"task": t, "head": git("rev-parse", "--short", "HEAD")[1].strip(), "base_ran": ran,
+                "phase": "tester", "machine": 0, "format": 0, "new_tests": [], "new_count": 0})
+    send(1, tester_req(t))
+    print("[OK] %s を始めました（基準 %d 本）。新しいタスクでは、タブ1〜3 を新しいチャットにして [T][P][A] の前置きから始めてください" % (t["id"], ran))
 
 
-def step2():
-    st = load_state()
-    if st["phase"] != 1:
-        print("[STOP] phase=%s（[2] は [1] のあとだけ）" % st["phase"])
+def machine_retry(st, to, text):
+    st["machine"] += 1
+    save_state(st)
+    if st["machine"] > MACHINE_RETRY:
+        st.update(phase="failed", why="機械の確認で %d 回やり直しても通らない" % MACHINE_RETRY)
+        save_state(st)
+        print("[不合格] " + st["why"])
         return
-    fs = blocks(get_clip())
+    send(to, text)
+
+
+def do_tester(st):
+    raw = receive(1)
+    fs = blocks(raw)
     if not fs:
-        print("[STOP] `# === FILE: companion/tests/test_xxx.py ===` のブロックがありません")
-        print("  ``` の線で囲むか、線なしなら1行目がその FILE 行で、残りが説明文の混ざらない Python の全文にしてください")
+        print("[STOP] テストのブロックが読めません: %s（何も書いていません）" % why_no_block(raw))
         return
     for rel, _ in fs:
         name = rel[len(TESTS):] if rel.startswith(TESTS) else ""
-        if not safe_rel(rel) or not re.fullmatch(r"test_[a-z0-9_]+\.py", name):
-            print("[STOP] 書けない場所: %s" % rel)
-            return
-        if (ROOT / rel).exists():
-            print("[STOP] 既存のテストは上書きしません: %s" % rel)
+        if not safe_rel(rel) or not re.fullmatch(r"test_[a-z0-9_]+\.py", name) or (ROOT / rel).exists():
+            print("[STOP] 書けない場所か既存のテスト: %s（何も書いていません）" % rel)
             return
     new = [rel for rel, _ in fs]
     for rel, body in fs:
         write_keep(ROOT / rel, body)
+    problems = []
     try:
         ids = set().union(*(test_ids(ROOT / r) for r in new))
     except SyntaxError:
-        ids = None
+        ids, problems = set(), ["テストのファイルが Python として読めない"]
     ran, code, out, bad = run_tests()
     lp = log("red", out)
     fails = failed_ids(bad)
     stems = {Path(r).stem for r in new}
-    problems = []
-    if ids is None:
-        problems.append("テストのファイルが Python として読めない")
-    else:
-        nodoc = sorted("%s: %s" % (r, q) for r in new for q in defs(read(ROOT / r))[1]
-                       if q.split(".")[-1].startswith("test"))
+    if not problems:
+        nodoc = sorted("%s: %s" % (r, q) for r in new for q in defs(read(ROOT / r))[1] if q.split(".")[-1].startswith("test"))
         if nodoc:
-            problems.append("docstring（意図: 何を・なぜ確かめるか）のないテスト: %s" % ", ".join(nodoc))
-        top = sorted("%s: %s" % (r, q) for r in new for q in defs(read(ROOT / r))[0]
-                     if "." not in q and q.startswith("test"))
+            problems.append("docstring のないテスト: %s" % ", ".join(nodoc))
+        top = sorted("%s: %s" % (r, q) for r in new for q in defs(read(ROOT / r))[0] if "." not in q and q.startswith("test"))
         ok_missing = {Path(r).stem for r in st["task"]["files"] if not (ROOT / r).exists()}
         problems += red_problems(stems, ids, top, fails, out, ok_missing)
     if problems:
         for r in new:
             os.remove(ROOT / r)
-        print("[NG] " + "\n[NG] ".join(problems) + "\n  ログ: %s（テストは消しました）" % lp)
-        set_clip("ハーネスの確認で次の問題がありました。直したテストの全文を出し直してください。\n\n%s\n\n```text\n%s\n```"
-                 % ("\n".join(problems), out[-3000:]), to=1)
-        print("  QA への差し戻しをコピーしました。タブ1に貼ってください")
+        print("[NG] " + "\n[NG] ".join(problems) + "\n  テストは消しました。ログ: %s" % lp)
+        machine_retry(st, 1, "【タブ1 テスター への差し戻し】機械の確認で次の問題がありました。直したテストの全文を出し直してください。\n\n%s\n\n%stext\n%s\n%s"
+                      % ("\n".join(problems), FENCE, out[-3000:], FENCE))
         return
     whole = {f.split(".")[0] for f in fails if "." not in f}
     passing = sorted(i for i in ids if i not in fails and i.split(".")[0] not in whole)
     if passing:
-        print("[注意] 直す前でも通る新しいテスト:\n  " + "\n  ".join(passing))
-        if input("このまま進めるなら go: ").strip() != "go":
+        print("[注意] 直す前でも通る新しいテスト（何も確かめていない恐れ）:\n  " + "\n  ".join(passing))
+        if not ask("このまま進めます"):
             for r in new:
                 os.remove(ROOT / r)
-            print("[STOP] テストは消しました")
+            print("[STOP] テストは消しました。同じ返事のまま [N] でやり直せます")
             return
     LOCK.write_text(json.dumps(test_hashes(), indent=1), encoding="utf-8")
-    st.update(phase=2, new_tests=new, new_count=len(ids))
+    st.update(phase="coder", new_tests=new, new_count=len(ids), machine=0)
     save_state(st)
+    send(2, coder_req(st))
+    print("[OK] 赤を確認し、テストを固定しました（新しいテスト %d 本、期待 %d 本）" % (len(ids), st["base_ran"] + len(ids)))
+
+
+def do_code(st):
+    raw = receive(2)
     t = st["task"]
-    set_clip("%s\n\n---\n## 共通前提\n%s\n\n## 今回のタスク\n%s\n\n## 通すテスト（変更禁止）\n%s\n\n## 対象ファイル（今の全文）\n%s"
-             % (skill("2_CODER.md"), t["common"], t["block"], full(new), full(t["files"])), to=2)
-    print("[OK] 赤を確認し、テストを固定しました（新しいテスト %d 本、期待 %d 本）。ログ: %s"
-          % (len(ids), st["base_ran"] + len(ids), lp))
-    print("  実装への依頼をコピーしました。タブ2に貼り、返事をコピーしてから [3]")
-
-
-def step3():
-    st = load_state()
-    if st["phase"] != 2:
-        print("[STOP] phase=%s（[3] は [2] か [4] のあとだけ）" % st["phase"])
+    if st["phase"] == "fix" and re.search(r"^\s*両立しない", raw, re.M) and not blocks(raw):
+        fail(st, "プログラマーが両立しないと答えた: " + raw.strip()[:300])
         return
-    if st["retry"] > MAX_RETRY:
-        print("[STOP] 差し戻しが %d 回を超えました。人が見てください" % MAX_RETRY)
-        return
-    fs = blocks(get_clip())
-    allowed = st["task"]["files"]
+    fs = blocks(raw)
     if not fs:
-        print("[STOP] `# === FILE: companion/... ===` のブロックがありません")
-        print("  ``` の線で囲むか、線なしなら1行目がその FILE 行で、残りが説明文の混ざらない Python の全文にしてください")
+        print("[STOP] コードのブロックが読めません: %s（何も書いていません）" % why_no_block(raw))
         return
-    cheats, unreadable, nodoc = [], [], []
-    for rel, body in fs:
-        if rel not in allowed:
-            print("[STOP] 対象ファイルでない: %s（書いていません）" % rel)
+    for rel, _ in fs:
+        if rel not in t["files"]:
+            print("[STOP] 対象ファイルでない: %s（何も書いていません）" % rel)
             return
+    msg, cheats = [], []
+    for rel, body in fs:
         old = read(ROOT / rel)
-        print("  %s: %d 行 -> %d 行" % (rel, len(old.splitlines()), len(body.splitlines())))
+        a, b = old.splitlines(), body.splitlines()
+        plus = sum(1 for d in difflib.ndiff(a, b) if d.startswith("+ "))
+        minus = sum(1 for d in difflib.ndiff(a, b) if d.startswith("- "))
+        print("  %s: %d 行 -> %d 行（+%d / -%d）" % (rel, len(a), len(b), plus, minus))
         cheats += ["%s: %s" % (rel, d) for pat, d in CHEATS if re.search(pat, body)]
         try:
-            nodoc += ["%s: %s" % (rel, q) for q in sorted(defs(body)[1] - (defs(old)[0] if old else set()))]
-        except SyntaxError:
-            unreadable.append(rel)
-    if unreadable or nodoc:
-        st["retry"] += 1
-        save_state(st)
-        msg = []
-        if unreadable:
-            msg.append("Python として読めない: %s" % ", ".join(unreadable))
-        if nodoc:
-            msg.append("docstring（意図: なぜそうするか）のない新しい関数・クラス: %s" % ", ".join(nodoc))
-        set_clip("保存の前の確認で次の問題がありました。対象ファイルの全文を `# === FILE: companion/... ===` の形で出し直してください。\n\n%s"
-                 % "\n".join(msg), to=2)
-        print("[NG] " + "\n[NG] ".join(msg) + "\n  書いていません（%d 回目）。差し戻しをコピーしました。タブ2に貼ってください" % st["retry"])
+            nd = sorted(defs(body)[1] - (defs(old)[0] if old else set()))
+            if nd:
+                msg.append("docstring のない新しい関数・クラス（%s）: %s" % (rel, ", ".join(nd)))
+        except SyntaxError as e:
+            msg.append("Python として読めない（%s %s 行目）" % (rel, e.lineno))
+    if msg:
+        print("[NG] " + "\n[NG] ".join(msg) + "（書いていません）")
+        machine_retry(st, 2, "【タブ2 プログラマー への差し戻し】保存の前の確認で次の問題がありました。対象ファイルの全文を出し直してください。\n\n" + "\n".join(msg))
         return
     for c in cheats:
         print("  [検知] " + c)
-    if input("go と入力すると保存してテストを走らせます: ").strip() != "go":
-        print("[STOP] 書いていません")
+    if not ask("保存してテストを走らせます"):
+        print("[STOP] 書いていません。同じ返事のまま [N] でやり直せます")
         return
     s, backups = stamp(), {}
+    BAK.mkdir(parents=True, exist_ok=True)
     for rel, body in fs:
         p = ROOT / rel
+        backups[rel] = None
         if p.exists():
-            b = BAK / ("%s_%s" % (s, rel.replace("/", "_")))
-            shutil.copy2(p, b)
-            backups[rel] = str(b)
-        else:
-            backups[rel] = None
+            backups[rel] = str(BAK / ("%s_%s" % (s, rel.replace("/", "_"))))
+            shutil.copy2(p, backups[rel])
         write_keep(p, body)
     problems = list(cheats)
     if test_hashes() != json.loads(LOCK.read_text(encoding="utf-8")):
@@ -577,174 +691,307 @@ def step3():
                 shutil.copy2(b, ROOT / rel)
             elif (ROOT / rel).exists():
                 os.remove(ROOT / rel)
-        st["retry"] += 1
+        print("[NG] " + "\n[NG] ".join(problems) + "\n  元に戻しました。ログ: %s" % lp)
+        machine_retry(st, 2, "【タブ2 プログラマー への差し戻し】機械の確認で次の問題がありました。対象ファイルの全文を出し直してください。\n\n%s\n\n%stext\n%s\n%s"
+                      % ("\n".join(problems), FENCE, out[-3000:], FENCE))
+        return
+    if st["phase"] == "coder":
+        st["snap"] = {}
+        for rel in t["files"]:
+            if (ROOT / rel).exists():
+                st["snap"][rel] = str(BAK / ("%s_snap_%s" % (s, rel.replace("/", "_"))))
+                shutil.copy2(ROOT / rel, st["snap"][rel])
+        st["phase"] = "audit"
+    else:
+        st["phase"] = "reaudit"
+    st.update(machine=0, format=0)
+    pack = audit_req(st, ran, out)
+    save_state(st)
+    send(3, pack)
+    print("[PASS] %d 本 OK。監査へ回します" % ran)
+
+
+def fail(st, why):
+    st.update(phase="failed", why=why)
+    save_state(st)
+    print("[不合格] %s\n  コードは書いたまま（テストは通る状態）。[X] で片付けて、TASKS.md の合格条件を人が直してください" % why)
+
+
+def do_audit(st):
+    t = receive(3)
+    ids = st["judge"]
+    verdict, got, missing = parse_verdict(t, ids)
+    ng = [i for i in ids if i in got and not got[i][0]]
+    clash = "両立しない" in t
+    reason = ""
+    if verdict is None:
+        reason = "1行目が PASS か FAIL でない"
+    elif missing:
+        reason = "判定のない項目がある: %s" % ", ".join(missing)
+    elif verdict == "PASS" and ng:
+        reason = "PASS なのに否がある"
+    elif verdict == "FAIL" and not ng and not clash:
+        reason = "FAIL なのに否も「両立しない」もない"
+    record, notes = split_reply(t)
+    if not reason and verdict == "PASS" and record_missing(record):
+        reason = "STATUS の記録に %s がない" % "・".join(record_missing(record))
+    if reason:
+        st["format"] = st.get("format", 0) + 1
         save_state(st)
-        set_clip("機械の確認で次の問題がありました。対象ファイルの全文を出し直してください。\n\n%s\n\n```text\n%s\n```"
-                 % ("\n".join(problems), out[-4000:]), to=2)
-        print("[NG] " + "\n[NG] ".join(problems) + "\n  元に戻しました（%d 回目）。ログ: %s" % (st["retry"], lp))
-        print("  差し戻しをコピーしました。タブ2に貼ってください")
+        if st["format"] > FORMAT_RETRY:
+            fail(st, "監査の返事の書式が %d 回直らない（%s）" % (FORMAT_RETRY, reason))
+            return
+        print("[NG] 監査の返事の書式: %s" % reason)
+        send(3, "【タブ3 監査 への差し戻し（書式だけ）】%s。判定の中身は変えずに、下の形で出し直してください。\n\n%s\n\n## 判定する項目\n%s"
+             % (reason, FORMAT_AUDIT, ", ".join(ids)))
         return
-    st.update(phase=3)
-    save_state(st)
-    tracked = [r for r in allowed if git("ls-files", "--error-unmatch", r)[0] == 0]
-    _, diff = git("diff", "--", *tracked) if tracked else (0, "")
-    newfiles = [r for r in allowed if r not in tracked and (ROOT / r).exists()]
+    if notes:
+        stock(notes, "audit_%s" % st["task"]["id"])
+    if verdict == "FAIL" and clash:
+        fail(st, "監査が合格条件の両立しない点を挙げた")
+        return
+    if ng:
+        if st["phase"] == "reaudit":
+            fail(st, "修正のあとも否: " + "; ".join("%s %s" % (i, got[i][1]) for i in ng))
+            return
+        st.update(phase="fix", ng=[[i, got[i][1] or "理由なし"] for i in ng], machine=0, format=0)
+        save_state(st)
+        send(2, fix_req(st))
+        print("[否] %s。修正を1回だけ頼みます" % ", ".join(ng))
+        return
+    finish(st, record)
+
+
+def finish(st, record):
     t = st["task"]
-    set_clip("%s\n\n---\n## 共通前提\n%s\n\n## タスク\n%s\n\n## 差分（追跡しているファイル）\n```diff\n%s\n```\n\n## 新しいファイルの全文\n%s\n\n## テストの全文\n%s\n\n## テストの結果（%d 本）\n```text\n%s\n```"
-             % (skill("3_AUDITOR.md"), t["common"], t["block"], diff, full(newfiles) or "(なし)",
-                full(st["new_tests"]), ran, out[-3000:]), to=3)
-    print("[PASS] %d 本 OK。監査パックをコピーしました。タブ3に貼ってください。ログ: %s" % (ran, lp))
-
-
-def step4():
-    st = load_state()
-    if st["phase"] != 3:
-        print("[STOP] phase=%s（[4] は [3] の PASS のあとだけ）" % st["phase"])
-        return
-    msg = get_clip().strip()
-    if not msg.startswith("REJECT"):
-        print("[STOP] クリップボードが REJECT で始まりません")
-        return
-    st["retry"] += 1
-    st["phase"] = 2
-    save_state(st)
-    set_clip("監査で次の指摘を受けました。テストは固定なので変えないでください。companion/ のコードで直せる指摘を直し、変えた点ごとに意図を1行書いたうえで、対象ファイルの全文を `# === FILE: companion/... ===` の形で出してください。テストを足さないと直せない指摘は直さずに、最後に「次のタスクで足すテスト:」として書いてください。\n\n%s" % msg, to=2)
-    print("[OK] 指摘をコピーしました（%d 回目）。タブ2に貼り、返事をコピーしてから [3]" % st["retry"])
-
-
-def step5():
-    st = load_state()
-    if st["phase"] != 3:
-        print("[STOP] phase=%s（[5] は [3] の PASS のあとだけ）" % st["phase"])
-        return
-    clip = get_clip().strip()
-    if not clip.startswith("APPROVE"):
-        print("[STOP] クリップボードが APPROVE で始まりません")
-        return
-    draft = clip[len("APPROVE"):].strip()
-    miss = record_missing(draft)
-    if miss:
-        print("[STOP] 記録（APPROVE のあと）に %s がありません。タブ3に「日付・意図・教訓を入れて APPROVE を出し直して」"
-              "と頼み、返事をコピーしてから [5]" % "・".join(miss))
-        return
-    t = st["task"]
-    print("---- STATUS に足す記録 ----\n%s\n---------------------------" % draft)
-    if input("go と入力すると TASKS と STATUS を書き、テストを走らせてコミット・push します: ").strip() != "go":
-        print("[STOP] 書いていません")
+    print("---- STATUS に足す記録 ----\n%s\n---------------------------" % record)
+    if not ask("合格です。TASKS と STATUS を書き、テストを走らせてコミット・push します"):
+        print("[STOP] 書いていません。同じ返事をコピーしたまま [N] でやり直せます")
         return
     ran, code, out, _ = run_tests()
-    expect = st["base_ran"] + st["new_count"]
-    if ran != expect or code != 0:
-        print("[STOP] テストが合わない（%d 本、期待 %d、exit %d）" % (ran, expect, code))
+    if ran != st["base_ran"] + st["new_count"] or code != 0:
+        print("[STOP] テストが合わない（%d 本、exit %d）" % (ran, code))
         return
     text = read(TASKS)
     head_line = "### - [ ] %s: %s" % (t["id"], t["title"])
     if text.count(head_line) != 1:
         print("[STOP] TASKS.md に見出しがちょうど1つありません")
         return
-    write_keep(TASKS, text.replace(head_line, "### - [x] %s: %s（完了 %s）"
-                                   % (t["id"], t["title"], datetime.now().strftime("%Y-%m-%d %H:%M"))))
-    write_keep(STATUS, read(STATUS).rstrip("\n") + "\n\n" + draft + "\n")
-    files = list(t["files"]) + list(st["new_tests"]) + ["docs/TASKS.md", "docs/STATUS.md"]
-    git("add", "--", *files)
-    _, staged = git("diff", "--cached", "--name-only")
-    if set(staged.split()) != set(files):
-        print("[STOP] ステージが予定と違う（コミットしていません）:\n" + staged)
+    write_keep(TASKS, text.replace(head_line, "### - [x] %s: %s（完了 %s）" % (t["id"], t["title"], today())))
+    write_keep(STATUS, read(STATUS).rstrip("\n") + "\n\n" + record + "\n")
+    paths = list(t["files"]) + list(st["new_tests"]) + ["docs/TASKS.md", "docs/STATUS.md"]
+    if commit_push(paths, "%s: %s (5AI harness, tests %d)" % (t["id"], t["title"], ran), quality=True):
+        shutil.move(str(STATE), str(LOGS / ("%s_done_%s.json" % (stamp(), t["id"]))))
+        print("  次: [1] で次のタスク。品質管理に見せるなら [K]")
+
+
+def next_step():
+    if not STATE.exists():
+        print("[STOP] 進行中のタスクがありません。[1] で始めてください")
         return
-    rc, _ = git("commit", "-q", "-m", "%s: %s (3AI harness, tests %d)" % (t["id"], t["title"], ran))
-    if rc != 0:
-        print("[STOP] git commit 失敗")
-        return
-    rc, _ = git("push", "-q", "origin", "master")
-    _, h1 = git("rev-parse", "HEAD")
-    _, h2 = git("rev-parse", "origin/master")
-    shutil.move(str(STATE), str(LOGS / ("%s_done_%s.json" % (stamp(), t["id"]))))
-    q = [i for i in load_queue() if i != t["id"]]
-    QUEUE.write_text(json.dumps(q), encoding="utf-8")
-    print("[DONE] HEAD=%s push_exit=%d origin_match=%s" % (h1.strip()[:7], rc, h1.strip() == h2.strip()))
-    if q:
-        print("  次（選択済み）: %s。[1] で窓を開いて確かめてから始めます" % " → ".join(q))
+    st = load_state()
+    ph = st["phase"]
+    if ph == "tester":
+        do_tester(st)
+    elif ph in ("coder", "fix"):
+        do_code(st)
+    elif ph in ("audit", "reaudit"):
+        do_audit(st)
     else:
-        try:
-            n = find_task()
-            print("  次の未完了: %s %s（%s）" % (n["id"], n["title"], n["kind"]))
-        except SystemExit as e:
-            print("  " + str(e))
+        print("[STOP] 不合格で止まっています: %s。[X] で片付けてください" % st.get("why", ""))
 
 
-def step_selftest():
-    """Check the checks: each has a case that must be caught (a check that cannot fail proves nothing)."""
+def recopy():
+    """Copy the current request again (the clipboard was overwritten)."""
+    if not STATE.exists():
+        print("[STOP] 進行中のタスクがありません")
+        return
+    to = PHASE_TAB.get(load_state()["phase"])
+    if not to:
+        print("[STOP] 今は送るものがありません")
+        return
+    copy_file(OUTBOX / TABS[to][1])
+    print("[OK] タブ%d（%s）宛ての依頼をもう一度コピーしました: %s" % (to, TABS[to][0], OUTBOX / TABS[to][1]))
+
+
+def abort():
+    if not STATE.exists():
+        print("[STOP] 進行中のタスクがありません")
+        return
+    st = load_state()
+    t = st["task"]
+    print("中止します: %s。対象 %s を HEAD に戻し、新しいテスト %s を消します（どちらも控えを取る）"
+          % (t["id"], ", ".join(t["files"]), ", ".join(st["new_tests"]) or "なし"))
+    if not ask("中止します"):
+        print("[STOP] そのままにしました")
+        return
+    s = stamp()
+    BAK.mkdir(parents=True, exist_ok=True)
+    for rel in t["files"] + st["new_tests"]:
+        if (ROOT / rel).exists():
+            shutil.copy2(ROOT / rel, BAK / ("%s_abort_%s" % (s, rel.replace("/", "_"))))
+    for rel in t["files"]:
+        if git("ls-files", "--error-unmatch", rel)[0] == 0:
+            git("checkout", "--", rel)
+        elif (ROOT / rel).exists():
+            os.remove(ROOT / rel)
+    for rel in st["new_tests"]:
+        if (ROOT / rel).exists():
+            os.remove(ROOT / rel)
+    shutil.move(str(STATE), str(LOGS / ("%s_aborted_%s.json" % (s, t["id"]))))
+    _, porc = git("status", "--porcelain", "-uall")
+    print("[OK] 中止しました。控え: %s の *_abort_*。未コミット: %s" % (BAK, porc.strip() or "なし"))
+
+
+def quality():
+    side = load_side()
+    if side.get("quality"):
+        stock(receive(4), "quality")
+        side.pop("quality")
+        save_side(side)
+        print("  次: 貯まったら [L] で PM へ")
+        return
+    rc, h = git("log", "-1", "--format=%h", "--", "companion")
+    h = h.strip()
+    if not h:
+        print("[STOP] companion/ のコミットがありません")
+        return
+    _, show = git("show", "--stat", "-p", h, "--", "companion")
+    common = all_tasks()[0]["common"] if all_tasks() else ""
+    send(4, ("【タブ4 品質管理 への依頼】コミット %s\n\n前置きのルールで、このコミットの改善案を出してください。合否は出しません。\n\n## 共通前提\n%s\n\n## コミットの内容\n%sdiff\n%s\n%s"
+             % (h, common, FENCE, show[:60000], FENCE)))
+    side["quality"] = h
+    save_side(side)
+    print("  次: タブ4 に貼る → 返事全体をコピー → [K]")
+
+
+def pm():
+    side = load_side()
+    if side.get("pm"):
+        t = receive(5).replace("\r\n", "\n")
+        heads = list(NEW_RX.finditer(t))
+        nums = [int(x.group(2)[5:]) for x in TASK_RX.finditer(read(TASKS))]
+        nxt = max(nums or [0]) + 1
+        news = []
+        for k, m in enumerate(heads):
+            end = heads[k + 1].start() if k + 1 < len(heads) else len(t)
+            body = t[m.start():end]
+            stop = re.search(r"^(#{1,2} |却下)", body[1:], re.M)
+            body = (body[:stop.start() + 1] if stop else body).strip()
+            tid = "TASK-%02d" % (nxt + k)
+            lines = body.split("\n")
+            lines[0] = lines[0].replace("TASK-NEW", tid)
+            lines = [l for l in lines if not l.startswith("- 承認:")]
+            lines.insert(1, "- 承認: 未（PM 追加 %s）" % today())
+            news.append("\n".join(lines))
+        if not news:
+            print("[STOP] `### - [ ] TASK-NEW: 題名` の形のタスクがありません（却下だけなら、改善案は done に移します）")
+        for n in news:
+            print("  + " + n.split("\n")[0])
+        if not ask("TASKS.md の「PM 追加（未承認）」に %d 件足し、読んだ改善案を done に移してコミット・push します" % len(news)):
+            print("[STOP] 書いていません")
+            return
+        text = read(TASKS).rstrip("\n")
+        if news:
+            if "## PM 追加（未承認）" not in text:
+                text += "\n\n## PM 追加（未承認）"
+            text += "\n\n" + "\n\n".join(news)
+        write_keep(TASKS, text + "\n")
+        (QUAL / "done").mkdir(parents=True, exist_ok=True)
+        for name in side.get("pm_files", []):
+            if (QUAL / name).exists():
+                shutil.move(str(QUAL / name), str(QUAL / "done" / name))
+        log("pm_reply_applied", t)
+        side.pop("pm")
+        side.pop("pm_files", None)
+        save_side(side)
+        commit_push(["docs/TASKS.md"], "PM: add %d unapproved task(s), review quality stock (%s)" % (len(news), today()), quality=True)
+        print("  次: [V] で承認すると [1] で選べるようになります")
+        return
+    files = sorted(QUAL.glob("*.md")) if QUAL.exists() else []
+    if not files:
+        print("[STOP] 改善案のストックがありません")
+        return
+    stock_text = "\n\n".join("### %s\n%s" % (f.name, read(f)) for f in files)
+    send(5, ("【タブ5 PM への依頼】改善案 %d 件\n\n前置きのルールで、改善案を精査してタスク案にしてください。\n\n## 今の TASKS.md\n%smarkdown\n%s\n%s\n\n## STATUS の冒頭\n%stext\n%s\n%s\n\n## 改善案のストック\n%s"
+             % (len(files), FENCE, read(TASKS), FENCE, FENCE, "\n".join(read(STATUS).splitlines()[:30]), FENCE, stock_text)))
+    side.update(pm=True, pm_files=[f.name for f in files])
+    save_side(side)
+    print("  次: タブ5 に貼る → 返事全体をコピー → [L]")
+
+
+def approve():
+    ts = [t for t in all_tasks() if t["pending"]]
+    if not ts:
+        print("承認待ちのタスクはありません")
+        return
+    text = read(TASKS)
+    ok = []
+    for t in ts:
+        print("\n" + t["block"] + "\n")
+        if ask("%s を承認します（[1] で選べるようになる）" % t["id"]):
+            new_block = re.sub(r"^- 承認:\s*未.*$", "- 承認: 済 %s" % today(), t["block"], count=1, flags=re.M)
+            text = text.replace(t["block"], new_block, 1)
+            ok.append(t["id"])
+    if ok:
+        write_keep(TASKS, text)
+        commit_push(["docs/TASKS.md"], "approve %s (%s)" % (", ".join(ok), today()))
+
+
+def selftest():
+    """Check the checks: each has a case that must be caught."""
     bad = []
-    a, nd = defs('def f():\n    """why"""\n\n\ndef g():\n    pass\n\n\nclass C:\n    def test_x(self):\n        pass\n')
-    if a != {"f", "g", "C", "C.test_x"}:
-        bad.append("defs all %s" % sorted(a))
-    if nd != {"g", "C", "C.test_x"}:
-        bad.append("defs nodoc %s" % sorted(nd))
-    full_rec = "## 2026-12-13 TASK-01 t\n- 日付: 2026-12-13\n- 意図: a\n- 教訓: なし\n"
-    if record_missing(full_rec):
-        bad.append("record full case")
-    if record_missing(full_rec.replace("- 日付: 2026-12-13", "- 日付: 今日")) != ["日付（YYYY-MM-DD）"]:
-        bad.append("record no date")
-    if record_missing(full_rec.replace("- 意図: a", "- 意図:")) != ["意図"]:
-        bad.append("record empty intent")
-    if record_missing(full_rec.replace("- 教訓: なし", "- 教訓: …（なければ「なし」）")) != ["教訓"]:
-        bad.append("record template lesson")
-    if record_missing("2026-12-13 意図 教訓") != ["日付（YYYY-MM-DD）", "意図", "教訓"]:
-        bad.append("record words only")
-    one = {"test_a.C.test_x"}
-    if not any("1本もない" in x for x in red_problems({"test_a"}, set(), [], {"test_a"}, "No module named 'pytest'", set())):
-        bad.append("red zero tests")
-    if red_problems({"test_a"}, one, [], {"test_a.C.test_x"}, "", set()):
-        bad.append("red normal case")
-    if not any("1本も落ちない" in x for x in red_problems({"test_a"}, one, [], set(), "", set())):
-        bad.append("red not failing")
-    if not any("クラスの外" in x for x in red_problems({"test_a"}, one, ["test_a.py: test_y"], {"test_a.C.test_x"}, "", set())):
-        bad.append("red top-level")
-    if not any("既存" in x for x in red_problems({"test_a"}, one, [], {"test_a.C.test_x", "test_old.C.t"}, "", set())):
-        bad.append("red old fail")
-    probe = Path(tempfile.mkdtemp(dir=LOGS))
-    try:
-        (probe / "test_probe_a.py").write_text("import nonexist_probe_zz\n", encoding="utf-8")
-        (probe / "test_probe_b.py").write_text("import unittest\n\n\nclass C(unittest.TestCase):\n    def test_fail(self):\n        self.assertEqual(1, 2)\n\n    def test_pass(self):\n        pass\n", encoding="utf-8")
-        ran, code, out, found = run_tests(probe)
-        fails = failed_ids(found)
-        if ran != 3 or code == 0 or fails != {"test_probe_a", "test_probe_b.C.test_fail"}:
-            bad.append("probe run ran=%d code=%d fails=%s" % (ran, code, sorted(fails)))
-        st2 = {"test_probe_a", "test_probe_b"}
-        ids2 = {"test_probe_b.C.test_fail", "test_probe_b.C.test_pass"}
-        if not any("読み込みエラー" in x for x in red_problems(st2, ids2, [], fails, out, set())):
-            bad.append("probe import error not caught")
-        if red_problems(st2, ids2, [], fails, out, {"nonexist_probe_zz"}):
-            bad.append("probe new module not accepted")
-    finally:
-        shutil.rmtree(probe, ignore_errors=True)
     hdr = "# === FILE: companion/x.py ===\n"
     code_ok = 'def f():\n    """why"""\n    return 1\n'
     want = [("companion/x.py", code_ok)]
-    if blocks("```python\n" + hdr + code_ok + "```\n") != want:
+    if blocks(FENCE + "python\n" + hdr + code_ok + FENCE + "\n") != want:
         bad.append("blocks fenced")
-    if blocks("\ufeff" + hdr + code_ok) != want:
+    if blocks("\ufeff" + hdr + code_ok) != want or blocks((hdr + code_ok).replace("\n", "\r\n")) != want:
         bad.append("blocks bare")
-    if blocks((hdr + code_ok).replace("\n", "\r\n")) != want:
-        bad.append("blocks bare crlf")
-    for junk in ("以上です。\n", "以上です\n", "This adds f.\n"):
+    for junk in ("以上です。\n", "以上です\n"):
         if blocks(hdr + code_ok + "\n" + junk):
-            bad.append("blocks bare prose %r" % junk)
-    if blocks("以下が全文です。\n" + hdr + code_ok):
-        bad.append("blocks bare no header")
-    if blocks(hdr + code_ok + "```\n"):
-        bad.append("blocks bare stray fence")
+            bad.append("blocks prose")
+    if blocks("全文です。\n" + hdr + code_ok) or blocks(hdr + code_ok + FENCE + "\n"):
+        bad.append("blocks no header / stray fence")
+    ids = ["C1", "C2", "S1"]
+    v, g, m = parse_verdict("PASS\nC1: 合\n- C2: 合 - よい\nS1: 合\n", ids)
+    if v != "PASS" or m or not all(x[0] for x in g.values()):
+        bad.append("verdict pass")
+    v, g, m = parse_verdict("**FAIL**\nC1: 否 - head.py 10 行\nC2: 合\n", ids)
+    if v != "FAIL" or m != ["S1"] or g["C1"][0]:
+        bad.append("verdict fail/missing")
+    if parse_verdict("判定: PASS\nC1: 合", ids)[0] is not None:
+        bad.append("verdict first line")
+    rec = "## 2026-12-14 TASK-01 t\n- 日付: 2026-12-14\n- 意図: a\n- 教訓: なし\n"
+    r, n = split_reply("PASS\nC1: 合\n" + rec + "次のタスク:\n- テストを足す\n")
+    if r.strip() != rec.strip() or "テストを足す" not in n or record_missing(r):
+        bad.append("split/record")
+    if split_reply("PASS\n" + rec + "次のタスク:\nなし\n")[1]:
+        bad.append("notes none")
+    if record_missing(rec.replace("- 意図: a", "- 意図: …")) != ["意図"] or record_missing(rec.replace("2026-12-14\n- 意", "今日\n- 意")) != ["日付（YYYY-MM-DD）"]:
+        bad.append("record missing")
+    blk = "### - [ ] TASK-09: t\n- 種類: code\n- 承認: 未\n- 対象ファイル:\n  - `companion/head.py`\n- 合格条件:\n  - C1: a\n  - C2：b\n"
+    k, f, s, c, p = parse_block(blk)
+    if k != "code" or f != ["companion/head.py"] or [x[0] for x in c] != ["C1", "C2"] or not p:
+        bad.append("parse_block")
+    one = {"test_a.C.test_x"}
+    if red_problems({"test_a"}, one, [], {"test_a.C.test_x"}, "", set()):
+        bad.append("red normal")
+    if not any("1本も落ちない" in x for x in red_problems({"test_a"}, one, [], set(), "", set())):
+        bad.append("red not failing")
     ts = all_tasks()
     if not ts:
         bad.append("no tasks")
-    print("SELFTEST %s tasks=%d" % ("OK" if not bad else "NG: " + "; ".join(bad), len(ts)))
+    print("SELFTEST %s tasks=%d selectable=%s" % ("OK" if not bad else "NG: " + "; ".join(bad), len(ts),
+                                                 ",".join(t["id"] for t in ts if selectable(t)) or "なし"))
 
 
 if __name__ == "__main__":
-    for d in (LOGS, BAK):
+    for d in (LOGS, BAK, OUTBOX, INBOX):
         d.mkdir(parents=True, exist_ok=True)
-    steps = {"0": step0, "1": step1, "2": step2, "3": step3, "4": step4, "5": step5, "t": step_selftest}
+    steps = {"start": start, "next": next_step, "status": status, "copy": recopy, "abort": abort,
+             "quality": quality, "pm": pm, "approve": approve, "t": selftest}
     arg = sys.argv[1] if len(sys.argv) > 1 else ""
     if arg not in steps:
-        raise SystemExit("usage: runner.py 0-5 | t")
+        raise SystemExit("usage: runner.py " + " | ".join(steps))
     steps[arg]()

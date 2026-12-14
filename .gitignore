@@ -33,3 +33,5 @@ __pycache__/
 .ai_harness/_pick_out.txt
 .ai_harness/queue.json
 .ai_harness/outbox/
+.ai_harness/inbox/
+.ai_harness/side_task.json

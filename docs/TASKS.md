@@ -10,6 +10,7 @@
 - 記録: 日付・意図・教訓を書く。日をまたいだら新しい日付にする。
 - 意図（全員）: QA は各テストの docstring に「何を・なぜ」、実装は新しい関数とクラスの docstring と変えた行のコメント、監査は判定の理由と記録の意図を書く。ハーネスが機械で確かめる（テストと新しい関数の docstring、記録の日付・意図・教訓）（2026-12-13）。
 - 種類: code はハーネスで進める。design と manual は人が進め、終わったら手で [x] にする。
+- 合格条件（2026-12-14、5AI ハーネス v2）: code のタスクは「- 合格条件:」に C1… を書く（ないと選べない）。監査は C と安全の項目 S1〜S5 ごとに合否を出し、修正は1回まで。改善案は品質管理と PM が扱い、PM の追加は「- 承認: 未」で、人が [V] で承認するまで選べない。
 
 ### - [ ] TASK-01: 重いジョブの前に heavy_job を current.json に書き、終わったら閉じる
 - 種類: code
@@ -30,7 +31,13 @@
   - 新しいテストが直す前のコードで落ち、直したあと全テストが OK（基準 349＋新しい本数）。
   - 実行中に current.json を読むと running、成功と失敗のあとはそれぞれ done と failed、再起動で running が failed になる、gpu_job でないツールでは書かない、の各場合を確かめる。
   - head.py の変更は小さく保つ（目安 100 行以内。人が読んで確かめられる大きさにするため）。
-
+- 合格条件:
+  - C1: comfy_generate（gpu_job）を実行するとき、LLM を降ろす前に current.json の heavy_job が status=running（target・task・started_at・resume_from を含む）で保存され、終わると done と finished_at が入る。
+  - C2: ツールがエラーを返したら、heavy_job は failed と finished_at で閉じる。
+  - C3: LLM を降ろせなかったら、ツールを動かさずに heavy_job を failed で閉じる。
+  - C4: ツールが例外を出したら heavy_job を failed で閉じ、LLM に渡るメッセージに例外の本文を入れない。
+  - C5: 起動時に heavy_job が running のまま残っていたら、failed と finished_at を入れて保存し、ログに1行だけ残す。
+  - C6: gpu_job でないツールと、門で拒否された呼び出しでは、heavy_job を running で残さない。
 ### - [ ] TASK-07: heavy_job の失敗の道（保存・ログ・後処理の例外）
 - 種類: code
 - 目的・仕様:
