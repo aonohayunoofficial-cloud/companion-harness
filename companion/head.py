@@ -317,9 +317,14 @@ class Head:
         if entry.get("background"):
             return self._start_background(name, args, h, info, extra or {})
         gpu = bool(entry.get("gpu_job"))  # TASK-01: only gpu_job tools get a heavy_job record
-        if gpu:
-            self._heavy_job_open(name)  # TASK-01: saved before the LLM is unloaded (BHV-061)
+        # TASK-01: saved before the LLM is unloaded (BHV-061).
+        # TASK-07: if the running record could not be saved, do not unload and do not run.
+        # The save problem is not the args' fault, so it is not counted in the failure book.
+        if gpu and not self._heavy_job_open(name):
+            self.log_event("tool", result="error", error="state_save_failed", **info)
+            return {"result": "error", "error": "state_save_failed"}, []
         res = None  # TASK-01: bound before try, so finally can always read it
+        closed = True  # TASK-07: becomes False when the closing save fails
         try:
             if gpu and not self._release_llm():
                 res = {"result": "error", "error": "llm_unload_failed"}
@@ -329,10 +334,14 @@ class Head:
             res = {"result": "error", "error": type(e).__name__}  # no message text (SPEC-GATE-006)
         finally:
             if gpu:  # TASK-01: always close the record, never leave "running"
-                self._heavy_job_close(isinstance(res, dict) and res.get("result") == "ok")
+                # TASK-07: close returns a flag instead of raising, so the tool's result or
+                # its exception type is never replaced by the save failure
+                closed = self._heavy_job_close(isinstance(res, dict) and res.get("result") == "ok")
         if not isinstance(res, dict):
             res = {"result": "error", "error": "bad tool result"}
         res = dict(res)
+        if not closed:  # TASK-07: keep the tool's result, but tell the LLM the record was not saved
+            res["record"] = "save_failed"
         screen = res.pop("screen", None)  # for the body only, never for the LLM
         upd = res.pop("download_update", None)  # R2c-3c-7: the head writes state, not the tool
         ok = res.get("result") == "ok"
@@ -355,23 +364,53 @@ class Head:
             evs.append(self.event("screen", **{k: v for k, v in screen.items() if k not in ("type", "ts")}))
         return res, evs
 
-    def _heavy_job_open(self, name: str) -> None:
+    def _save_heavy_job_state(self) -> bool:
+        """TASK-07: the same two writes as _save_state (current.json by rename, then
+        failures.json), but the outcome is returned instead of raised. False only when
+        current.json was not written. A failures.json error alone keeps current.json as the
+        truth and returns True; failures.json is written again at the next save.
+        Only the exception type name is logged (SPEC-GATE-006)."""
+        try:
+            self.current.write(self.state)
+        except OSError as e:
+            self.log_event("heavy_job", result="save_failed", file="current.json",
+                           error=type(e).__name__)
+            return False
+        try:
+            atomic_write_json(self.failures_path, self.gate.failures.to_dict())
+        except OSError as e:
+            self.log_event("heavy_job", result="save_failed", file="failures.json",
+                           error=type(e).__name__)
+        return True
+
+    def _heavy_job_open(self, name: str) -> bool:
         """TASK-01 (SPEC-JOB-001 / BHV-061): write heavy_job as "running" and save it (rename)
         before the LLM is unloaded, so a crash at any later point is visible on the next start.
-        Only one gpu_job at a time is assumed; locking is decided in TASK-08."""
+        Only one gpu_job at a time is assumed; locking is decided in TASK-08.
+        TASK-07: returns False when current.json could not be saved. The in-memory record then
+        goes back to its value before opening, so the turn-end save cannot write "running"."""
+        had, prev = "heavy_job" in self.state, self.state.get("heavy_job")  # TASK-07: for undo
         self.state["heavy_job"] = {"target": name, "task": "tool",
                                    "started_at": self.clock().isoformat(timespec="seconds"),
                                    "resume_from": None, "status": "running"}
-        self._save_state()
+        if self._save_heavy_job_state():  # TASK-07: the result decides whether the job may start
+            return True
+        if had:  # TASK-07: put back the earlier closed record as it was
+            self.state["heavy_job"] = prev
+        else:  # TASK-07: there was no record before, so leave no key
+            self.state.pop("heavy_job", None)
+        return False
 
-    def _heavy_job_close(self, ok: bool) -> None:
+    def _heavy_job_close(self, ok: bool) -> bool:
         """TASK-01 (BHV-063): close the same record as "done" or "failed" with finished_at and
-        save it. Failures include an LLM that could not be unloaded and a tool exception."""
+        save it. Failures include an LLM that could not be unloaded and a tool exception.
+        TASK-07: returns False when the save failed. The closed record stays in memory, so the
+        turn-end save writes it and "running" is not left on disk."""
         hj = dict(self.state.get("heavy_job") or {})
         hj.update({"status": "done" if ok else "failed",
                    "finished_at": self.clock().isoformat(timespec="seconds")})
         self.state["heavy_job"] = hj
-        self._save_state()
+        return self._save_heavy_job_state()  # TASK-07: report the outcome instead of raising
 
     def _apply_download_update(self, upd: dict, allowed) -> None:
         """R2c-3c-7: a tool asks the head to change the download record. Same version only."""
