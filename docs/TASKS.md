@@ -2,7 +2,7 @@
 
 ## 共通前提（ハーネスが毎回添付する）
 - プロジェクト: デスクトップAIコンパニオンの「頭」（A:\workspace\companion\、Python 3.15、Windows）。正の記録は docs\STATUS.md と docs\specs\SPEC-AGENT-002_v2.3。
-- テスト: unittest（pytest は使わない）。`python -m unittest discover -s companion\tests -p "test_*.py"`。今の基準 355 本 OK（2026-12-14、TASK-01 のあと）。
+- テスト: unittest（pytest は使わない）。`python -m unittest discover -s companion\tests -p "test_*.py"`。今の基準 366 本 OK（2026-12-14、TASK-14 のあと）。
 - テストの約束: 新しいテストは直す前のコードで落ちること。既存のテストは書き換えない。書き込みは tests\ の下の一時フォルダー（tempfile.mkdtemp(dir=HERE)）だけ。ネットワーク、本物の Ollama・ComfyUI は使わない（MockLLM、偽の接続を使う）。skip は使わない。
 - 安全の約束（壊さない）: 門（gate.py と paths.yaml）を通らない書き込みをしない。外部の文章とエラーの本文を LLM に渡さない（理由の語だけ、SPEC-GATE-006）。L1 は承認カードを通す。施設名をコードに書かない。null の値を作らない（実測前の数を作らない）。
 - 触らない: harness\（R3 まで）、prompts\system.md（R3 の比較まで）、config\paths.yaml（タスクに書かれたときだけ）。
@@ -72,7 +72,8 @@
 - 完了条件:
   - 決めたことを DESIGN.md か SPEC に書き、必要なら code のタスクを足す。
 
-### - [ ] TASK-02: 失敗の3点報告の形を決める
+### - [x] TASK-02: 失敗の3点報告の形を決める（完了 2026-12-15）
+- 結果（2026-12-15）: DESIGN.md v0.16 の「v0.16 追記」に書いた（say kind=report、項目 text・stage・error・next、文は頭の固定表、段階の語）。SPEC-AGENT-002 への反映は次の版でまとめて行う。TASK-03 に合格条件を書いた。
 - 種類: design
 - 目的・仕様:
   - BHV-063-A（どこまで進んだか＝成果物のパス、原因＝ログ1行、次に試す手1つ）と BHV-077（システムの発話として記録）を、イベントのどの種類・項目で出すか決める。原因の文は固定の表から選び、LLM に作らせない（SPEC-GATE-006）。
@@ -83,13 +84,25 @@
 ### - [ ] TASK-03: 3点報告を出す（TASK-02 で決めた形）
 - 種類: code
 - 目的・仕様:
-  - TASK-02 で決めた形に書き直してから始める。
+  - DESIGN.md v0.16 の「v0.16 追記」（2026-12-15）のとおり。gpu_job ツール（今は comfy_generate）がエラーを返したら、頭は say イベント kind=report を1つ出す。イベントの項目は text・stage・error・next。
+  - text と next は head.py の固定表から選ぶ（LLM に作らせない、SPEC-GATE-006）。表にない語は text「うまくいきませんでした（語）」、next「もう一度試す」。
+  - stage は理由の語から決める（表は DESIGN v0.16 追記）。表に名前のある語が先で、comfy_ で始まるほかの語は comfy_sent、それ以外は unknown。
+  - 報告のあともターンは続ける。LLM へのツール結果は今のまま（項目を足さない）で、LLM の次の返事も今までどおり出る。
+  - 範囲外: state_save_failed（ジョブを始める前の失敗）、gpu_job でないツール、門・L1 で止まった呼び出しでは報告しない。体の演出（R4 以降）、成果物のパスと添付カードはこのタスクでは作らない。
+  - 意図（2026-12-15）: 失敗の文を LLM に作らせると外部の文やエラーの本文が混ざる恐れがある（SPEC-GATE-006）。「報告でターンを終える」は既存テスト3本（LLM の2回目の返事が前提）と食い違うため取りやめ、報告を先に出してターンを続ける形にした。test_r2e8.py 211 行目は人の承認で「report を除いた say が reply 1つ」に緩めた。
 - 対象ファイル:
   - `companion/head.py`
-  - `companion/tools_comfy.py`
 - 手本テスト: `companion/tests/test_r2e8.py`
 - 完了条件:
-  - TASK-02 で決める。
+  - 各合格条件に、直す前のコードで落ちるテストがあり、直したあと全テストが OK（基準 366＋新しい本数）。
+  - head.py の変更は小さく保つ（目安 80 行以内。人が読んで確かめられる大きさにするため）。
+- 合格条件:
+  - C1: comfy_generate がエラー comfy_not_png を返したとき、イベントに type=say・kind=report が1つだけ出て、その項目は stage=comfy_sent、error=comfy_not_png、text と next が空でない文字列である。そのあと kind=reply の say も出る。
+  - C2: LLM を降ろせなかったとき（llm_unload_failed）の report は stage=not_started。ComfyUI が動いていないとき（comfy_not_running）は stage=llm_released。
+  - C3: 固定表にない理由の語では、text が「うまくいきませんでした（語）」、next が「もう一度試す」、stage が unknown（comfy_ で始まる語なら comfy_sent）。
+  - C4: report のどの項目にも、例外の本文・外部の文・ファイルのパスが入らない（ツールが例外を出したときも、入るのは型の名前か理由の語だけ）。
+  - C5: comfy_generate が成功したとき、gpu_job でないツールが失敗したとき、heavy_job の開く保存に失敗したとき（state_save_failed）は report を出さない。
+  - C6: report を出しても、LLM へのツール結果（result と error）は今のまま変わらない。ログ（A:\logs の jsonl）には kind=say・say_kind=report の行が1つ残り、その行にも例外の本文が入らない。
 
 ### - [ ] TASK-04: 滞在の3レベルを頭にどう持つか決める
 - 種類: design
@@ -112,6 +125,15 @@
   - BHV-061 の帰還は 4.3 秒の前提だが、LLM を降ろしたあとの最初の返事は最大約 14 秒かかる（SPEC §15.2）。どちらに合わせるか決める。
 - 完了条件:
   - 決めたことが SPEC の次の版の材料として STATUS に書かれる。
+
+### - [ ] TASK-17: 4面図（キャラの turnaround）を作れるようにする方法を決める
+- 種類: design
+- 目的・仕様:
+  - 2026-12-14 の実機で、VRM の素材の4面図を頼むと4回別々に生成され、毎回違う絵になった。確かめたこと: comfy_generate は1回1枚でシードが毎回ランダム（tools_comfy.py 270 行目 secrets.randbelow）、画像は 832×1216 の縦長、ネガティブプロンプトが空、turnaround のタグがない、シャチが dolphin と訳された（orca が正しい）。
+  - 案: 1枚の横長画像に turnaround のタグ（character turnaround, reference sheet, multiple views, front view, side view, back view, simple background）と固定のネガティブを入れる形、シードを引数で固定できる形。SDXL だけでは左右・後ろの一貫性に限りがあり、ControlNet やキャラシートの LoRA は R4 以降で決める。
+  - 決めたら合格条件つきの code のタスクにする。
+- 完了条件:
+  - 決めたことが DESIGN.md か SPEC に書かれ、必要なら code のタスクが足される。
 
 ## PM 追加（未承認）
 
@@ -179,6 +201,7 @@
 - もとの案: `20261214-214615_quality.md`、`20261214-214522_audit_TASK-07.md`（ログ例外の検討事項と統合）
 
 ### - [ ] TASK-13: 終了時とターン末尾の保存が連続失敗したときの扱いを決める
+- 保留（2026-12-15）: R2d の本筋（3点報告・滞在）を先にする。heavy_job の保存失敗の細分化が続いたため（TASK-12→14→16）。R2d の区切りで人が見直す。
 - 承認: 済 2026-12-14
 - 種類: design
 - 優先度: 中
@@ -211,6 +234,7 @@
 - もとの案: `20261214-222338_audit_TASK-12.md`、`20261214-222433_quality.md`
 
 ### - [ ] TASK-15: self.log_failure の未発生表現と参照・リセット方針を決める
+- 保留（2026-12-15）: R2d の本筋（3点報告・滞在）を先にする。heavy_job の保存失敗の細分化が続いたため（TASK-12→14→16）。R2d の区切りで人が見直す。
 - 承認: 済 2026-12-14
 - 種類: design
 - 優先度: 低
@@ -226,6 +250,7 @@
 - もとの案: `20261214-222338_audit_TASK-12.md`、`20261214-222433_quality.md`
 
 ### - [ ] TASK-16: 保存失敗ログの形式変更を仕様・既存の読み手と照合して確定する
+- 保留（2026-12-15）: R2d の本筋（3点報告・滞在）を先にする。heavy_job の保存失敗の細分化が続いたため（TASK-12→14→16）。R2d の区切りで人が見直す。
 - 承認: 済 2026-12-14
 - 種類: design
 - 優先度: 中

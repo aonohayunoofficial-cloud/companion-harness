@@ -52,6 +52,11 @@ FENCE_RX = re.compile(FENCE + r"[^\n]*\n(.*?)" + FENCE, re.S)
 FILE_RX = re.compile(r"^#\s*===\s*FILE:\s*(\S+)\s*===\s*$")
 DATE_RX = re.compile(r"\d{4}-\d{2}-\d{2}")
 CRIT_RX = re.compile(r"^[ \t]*-[ \t]*(C\d+)[ \t]*[:：][ \t]*(.+)$", re.M)
+# 2026-12-15: the line drawn for quality and PM. Intent: quality always finds something, so the
+# count is capped only for 中/小; 重大/大 are never capped but must say the harm and how it happens.
+RANK_RX = re.compile(r"^[ \t]*-[ \t]*重大度[ \t]*[:：][ \t]*\**(重大|大|中|小)", re.M)
+EMPTY_WORDS = ("なし", "特になし", "とくになし", "無し", "特に無し", "ない", "none", "n/a", "-", "—")
+PM_LOW_MAX, PM_HIGH_WARN = 2, 4
 PHASE_JA = {"tester": "テスターの返事待ち", "coder": "プログラマーの返事待ち", "fix": "プログラマーの修正待ち（1回だけ）",
             "audit": "監査の返事待ち", "reaudit": "修正の再監査待ち", "failed": "不合格で停止中"}
 NEXT_JA = {
@@ -72,9 +77,20 @@ FORMAT_AUDIT = """## 返事の形（機械が読むので厳守）
 - 意図: …
 - やったこと: …
 - テスト: …（本数の足し算）
-- 教訓: …（なければ「なし」）
-- 最後に（あれば）「次のタスク:」の行を置き、その下に箇条書き。重大なセキュリティの問題は「重大度: 重大」と書く。
+- 教訓: …（「なし」は不可。小さくても、次に同じ作業をする人の役に立つことを1つ）
+- 最後に（あれば）「次のタスク:」の行を置き、その下に箇条書き。案ごとに「重大度: 重大 / 大 / 中 / 小」と「起きる道筋:」（どの入力・状態で起きるか。分からなければ「不明」）を書く。
 - 返事は日本語（1行目と項目の番号だけ英字）。"""
+
+RANK_RULES = """## 線引き（2026-12-15。機械が確かめる）
+- 案ごとに「- 重大度:」を 重大 / 大 / 中 / 小 のどれかで書く。重大: 門・承認・秘密の情報が漏れる、データが消える、頭が落ちる。大: 仕様に反する、使う人に見える誤動作。中: 失敗の道の穴（起きる道筋はあるが、まれ）。小: 読みやすさ・ログ・名前。
+- 案ごとに「- 困ること:」（使う人か開発で何が困るか）と「- 起きる道筋:」（どの入力・状態で起きるか。テストで再現できる形）を書く。道筋が分からない疑いは「- 起きる道筋: 不明」と書く（タスクにはならず、人が見る後回しの一覧に入る）。
+- 完了したタスクの改善のさらに改善（例: TASK-01→07→12→14）は、重大か大のときだけ出す。
+- 改善案がなければ「改善案なし」とだけ書いてよい。無理に出さない。"""
+PM_RULES = """## PM の線引き（2026-12-15。機械が確かめる）
+- タスク案ごとに「- 重大度:」「- 困ること:」「- 起きる道筋:」を書く（もとの案から引き継ぐ）。
+- 重大と大は件数の上限なし。中と小は1回で合わせて2件まで。3件目からはタスクにせず「後回し: 題名 - 理由」の行にする（機械が quality/backlog.txt にためる。R2d の区切りで人が見る）。
+- 起きる道筋が「不明」の案はタスクにせず「後回し: 題名 - 道筋が不明」にする。
+- 重大と大が合わせて5件以上になったら、ランクが高すぎないか見直してから出す（機械も注意を出す）。"""
 
 
 def stamp():
@@ -282,11 +298,11 @@ def defs(text):
     return alln, nodoc
 
 
-def labeled(draft, label):
+def labeled(draft, label, empty=()):
     """True if a line '- <label>: <text>' has real text ('…' left from the template does not count)."""
     for m in re.finditer(r"^[ \t]*(?:-[ \t]*)?%s[ \t]*[:：][ \t]*(.*)$" % re.escape(label), draft, re.M):
         v = m.group(1).strip()
-        if v and not v.startswith(("…", "...")):
+        if v and not v.startswith(("…", "...")) and v.strip("。. ").lower() not in empty:  # 2026-12-15: 「なし」を通せるのは empty が空のときだけ
             return True
     return False
 
@@ -298,7 +314,7 @@ def record_missing(draft):
         miss.append("日付（YYYY-MM-DD）")
     if not labeled(draft, "意図"):
         miss.append("意図")
-    if not labeled(draft, "教訓"):
+    if not labeled(draft, "教訓", EMPTY_WORDS):  # 2026-12-15: 「なし」では記録にならない
         miss.append("教訓")
     return miss
 
@@ -859,7 +875,7 @@ def quality():
     _, show = git("show", "--stat", "-p", h, "--", "companion")
     common = all_tasks()[0]["common"] if all_tasks() else ""
     send(4, ("【タブ4 品質管理 への依頼】コミット %s\n\n前置きのルールで、このコミットの改善案を出してください。合否は出しません。\n\n## 共通前提\n%s\n\n## コミットの内容\n%sdiff\n%s\n%s"
-             % (h, common, FENCE, show[:60000], FENCE)))
+             % (h, common, FENCE, show[:60000], FENCE)) + "\n\n" + RANK_RULES)
     side["quality"] = h
     save_side(side)
     print("  次: タブ4 に貼る → 返事全体をコピー → [K]")
@@ -880,7 +896,7 @@ def pm_blocks(t, nxt):
         body = t[m.start():end]
         nl = body.find("\n")
         rest = body[nl + 1:] if nl >= 0 else ""
-        stop = re.search(r"^(#{1,2} |-{3,}[ \t]*$|却下)", rest, re.M)
+        stop = re.search(r"^(#{1,2} |-{3,}[ \t]*$|却下|後回し|[-*][ \t]*\**(却下|後回し)\**[ \t]*[:：])", rest, re.M)  # 2026-12-15: 後回しの行でも切る
         if nl >= 0 and stop:
             body = body[:nl + 1 + stop.start()]
         lines = body.strip().split("\n")
@@ -889,6 +905,57 @@ def pm_blocks(t, nxt):
         lines.insert(1, "- 承認: 未（PM 追加 %s）" % today())
         news.append("\n".join(lines))
     return news
+
+
+def pm_limits(news):
+    """2026-12-15: the line drawn for the PM. Returns (problems, warning).
+    Intent: quality always finds something, so without a line the fixes never end
+    (TASK-01→07→12→14). The count is capped only for 中/小 (PM_LOW_MAX per reply); 重大/大 are
+    never capped (the user does not want a third serious issue dropped), but every task must say
+    what goes wrong (困ること) and how it happens (起きる道筋), so a high rank alone does not let a
+    vague idea through. Many 重大/大 only warn, for a person to check the ranks."""
+    prob, low, high = [], 0, 0
+    for n in news:
+        title = n.split("\n")[0][:40]
+        m = RANK_RX.search(n)
+        if not m:
+            prob.append("%s: 重大度（重大/大/中/小）がない" % title)
+            continue
+        if m.group(1) in ("中", "小"):
+            low += 1
+        else:
+            high += 1
+        if not labeled(n, "困ること"):
+            prob.append("%s: 困ることがない" % title)
+        way = re.search(r"^[ \t]*-[ \t]*起きる道筋[ \t]*[:：][ \t]*(.*)$", n, re.M)
+        if not labeled(n, "起きる道筋") or (way and way.group(1).strip().startswith("不明")):
+            prob.append("%s: 起きる道筋がない（不明なら「後回し:」にする）" % title)
+    if low > PM_LOW_MAX:
+        prob.append("中と小が %d 件（1回 %d 件まで。残りは「後回し:」にする）" % (low, PM_LOW_MAX))
+    warn = ""
+    if high > PM_HIGH_WARN:
+        warn = "[注意] 重大と大が %d 件あります。ランクが高すぎないか、承認の前に人が確かめてください" % high
+    return prob, warn
+
+
+def backlog_rows(t):
+    """2026-12-15: the '後回し:' lines of a PM reply, without list marks or bold."""
+    return [re.sub(r"^[ \t>-]*", "", x.replace("*", "")).strip()
+            for x in re.findall(r"^[ \t>*-]*後回し\**[ \t]*[:：].*$", t, re.M)]
+
+
+def backlog_add(t):
+    """2026-12-15: append the PM's '後回し:' lines to quality/backlog.txt with the date.
+    Intent: 中/小 beyond the limit and ideas without a known way to happen are not thrown away;
+    a person reads them at the R2d break."""
+    rows = backlog_rows(t)
+    if rows:
+        QUAL.mkdir(parents=True, exist_ok=True)
+        with open(QUAL / "backlog.txt", "a", encoding="utf-8", newline="\n") as f:
+            for r in rows:
+                f.write("%s %s\n" % (today(), r))
+    return len(rows)
+
 
 
 def pm():
@@ -901,6 +968,12 @@ def pm():
         if cut:  # 2026-12-14: never write a block without a title and body into TASKS.md
             print("[STOP] PM の返事を読み取れませんでした（%s）。TASKS.md は書いていません" % cut[0][:60])
             return
+        prob, warn = pm_limits(news)  # 2026-12-15: the line drawn (rank, harm, way; 中/小 at most 2)
+        if prob:
+            print("[STOP] PM の返事が線引きに合いません: %s。TASKS.md は書いていません。タブ5 に直してもらい、返事をコピーして [L]" % "; ".join(prob[:4]))
+            return
+        if warn:
+            print(warn)
         if not news:
             print("[STOP] `### - [ ] TASK-NEW: 題名` の形のタスクがありません（却下だけなら、改善案は done に移します）")
         for n in news:
@@ -914,6 +987,9 @@ def pm():
                 text += "\n\n## PM 追加（未承認）"
             text += "\n\n" + "\n\n".join(news)
         write_keep(TASKS, text + "\n")
+        n_back = backlog_add(t)  # 2026-12-15: 後回し lines are kept for a person (R2d break)
+        if n_back:
+            print("  後回し %d 件を quality/backlog.txt に足しました" % n_back)
         (QUAL / "done").mkdir(parents=True, exist_ok=True)
         for name in side.get("pm_files", []):
             if (QUAL / name).exists():
@@ -931,7 +1007,8 @@ def pm():
         return
     stock_text = "\n\n".join("### %s\n%s" % (f.name, read(f)) for f in files)
     send(5, ("【タブ5 PM への依頼】改善案 %d 件\n\n前置きのルールで、改善案を精査してタスク案にしてください。\n\n## 今の TASKS.md\n%smarkdown\n%s\n%s\n\n## STATUS の冒頭\n%stext\n%s\n%s\n\n## 改善案のストック\n%s"
-             % (len(files), FENCE, read(TASKS), FENCE, FENCE, "\n".join(read(STATUS).splitlines()[:30]), FENCE, stock_text)))
+             % (len(files), FENCE, read(TASKS), FENCE, FENCE, "\n".join(read(STATUS).splitlines()[:30]), FENCE, stock_text))
+             + "\n\n" + RANK_RULES + "\n" + PM_RULES)
     side.update(pm=True, pm_files=[f.name for f in files])
     save_side(side)
     print("  次: タブ5 に貼る → 返事全体をコピー → [L]")
@@ -995,7 +1072,7 @@ def selftest():
         bad.append("verdict fail/missing")
     if parse_verdict("判定: PASS\nC1: 合", ids)[0] is not None:
         bad.append("verdict first line")
-    rec = "## 2026-12-14 TASK-01 t\n- 日付: 2026-12-14\n- 意図: a\n- 教訓: なし\n"
+    rec = "## 2026-12-14 TASK-01 t\n- 日付: 2026-12-14\n- 意図: a\n- 教訓: b\n"
     r, n = split_reply("PASS\nC1: 合\n" + rec + "次のタスク:\n- テストを足す\n")
     if r.strip() != rec.strip() or "テストを足す" not in n or record_missing(r):
         bad.append("split/record")
@@ -1029,6 +1106,28 @@ def selftest():
     if (not approve_note("- 目的・仕様:\n  - 直す前でもテストが通ってしまう\n")
             or approve_note("- 種類: code\n- 合格条件:\n  - C1: a\n")):
         bad.append("approve_note")
+    # 2026-12-15: the PM line drawn (rank, harm, way; 中/小 at most 2; 重大/大 never capped)
+    def pmb(i, rank, way="current.json の保存を1回失敗させる"):
+        return "### - [ ] TASK-%02d: t%d\n- 承認: 未\n- 重大度: %s\n- 困ること: x\n- 起きる道筋: %s\n" % (i, i, rank, way)
+    if pm_limits([pmb(1, "重大"), pmb(2, "大"), pmb(3, "重大"), pmb(4, "中"), pmb(5, "小")])[0]:
+        bad.append("pm_limits ok")
+    if not pm_limits([pmb(1, "中"), pmb(2, "小"), pmb(3, "中")])[0]:
+        bad.append("pm_limits low cap")
+    if (not pm_limits([pmb(1, "大", "不明")])[0]
+            or not pm_limits(["### - [ ] TASK-01: t\n- 重大度: 大\n- 起きる道筋: a\n"])[0]
+            or not pm_limits(["### - [ ] TASK-01: t\n- 困ること: x\n- 起きる道筋: a\n"])[0]):
+        bad.append("pm_limits rank/harm/way")
+    if not pm_limits([pmb(i, "大") for i in range(1, 6)])[1] or pm_limits([pmb(i, "大") for i in range(1, 5)])[1]:
+        bad.append("pm_limits warn")
+    if (labeled("- 教訓: なし\n", "教訓", EMPTY_WORDS) or labeled("- 教訓: 特になし。\n", "教訓", EMPTY_WORDS)
+            or not labeled("- 教訓: 先に読む\n", "教訓", EMPTY_WORDS)
+            or record_missing(rec.replace("- 教訓: b", "- 教訓: なし")) != ["教訓"]):
+        bad.append("lesson words")
+    if backlog_rows("x\n- 後回し: a - b\n**後回し**: c\n後回しにした\n") != ["後回し: a - b", "後回し: c"]:
+        bad.append("backlog_rows")
+    got2 = pm_blocks("### - [ ] TASK-NEW: a\n- 種類: code\n- 後回し: b - c\n", 1)
+    if len(got2) != 1 or "後回し" in got2[0]:
+        bad.append("pm_blocks 後回し")
     print("SELFTEST %s tasks=%d selectable=%s" % ("OK" if not bad else "NG: " + "; ".join(bad), len(ts),
                                                  ",".join(t["id"] for t in ts if selectable(t)) or "なし"))
 

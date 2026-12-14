@@ -208,7 +208,10 @@ class TestOneImageMock(unittest.TestCase):
     def test_comfy_failure_is_reported(self):
         h = self.run_head(view=(200, "image/png", b"GIF89a-not-a-png"))
         self.assertEqual(os.listdir(self.images), [])
-        self.assertEqual([(e["type"], e.get("kind")) for e in self.events], [("say", "reply")])
+        # 2026-12-15 (TASK-02, approved by a person): the 3-point failure report (say kind=report)
+        # comes before the reply, so only the events other than the report are checked here.
+        self.assertEqual([(e["type"], e.get("kind")) for e in self.events if e.get("kind") != "report"],
+                         [("say", "reply")])
         self.assertEqual(self.tool_result(), {"result": "error", "error": "comfy_not_png"})
         self.assertEqual((h.state["recent_failures"][-1]["tool"], h.state["recent_failures"][-1]["error"]),
                          ("comfy_generate", "comfy_not_png"))

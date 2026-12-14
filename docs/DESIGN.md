@@ -1,6 +1,6 @@
 # DESIGN — デスクトップAIコンパニオン 設計の地図
 
-- 版：v0.15（2026-12-11）
+- 版：v0.16（2026-12-15）
 - 位置づけ：ARCH-001 の代わり。各文書の役割、構成の判断、仕様と実機のずれの裁定、進め方をまとめる。
 - 原則：詳細は各 SPEC に書く。DESIGN は書き写さず、参照だけする。食い違いがあれば、この文書の §5 の裁定を正とする。
 
@@ -10,7 +10,7 @@
 
 | 文書 | 場所 | 役割 | 状態 |
 |---|---|---|---|
-| DESIGN.md | docs\ | 地図・裁定（この文書） | v0.15 |
+| DESIGN.md | docs\ | 地図・裁定（この文書） | v0.16 |
 | STATUS.md | docs\ | 今どこまで進んだか（短く） | R1 で作成。段階ごとに更新 |
 | SPEC-BASE-001 | docs\specs\ | 基盤（ドライブ・権限・置き場所・容量） | v1.0。§5 のずれを反映して v1.1 にする |
 | SPEC-AGENT-002 | docs\specs\ | 頭（会話ループ・ツール・門・ジョブ） | v2.3（門の節を実装に合わせた、`<now>`）。v1.0・v2.0・v2.1・v2.2 は archive\ |
@@ -147,6 +147,7 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 | v0.13 | 2026-12-11 | §7 の「メインユーザーから 8770 への接続確認」を（済）にした。8770 の認証を未決に足した |
 | v0.14 | 2026-12-11 | §1 の表を AGENT-002 v2.3 に更新（v2.2 は archive\ へ）。CHAR-004 の行の「AGENT-002 v2.1 §13」を直した |
 | v0.15 | 2026-12-11 | §5 D13 を今の状態に直した（頭は sdxl_txt2img.json を使う。harness 側の名前は R4） |
+| v0.16 | 2026-12-15 | 末尾に「v0.16 追記」（失敗の3点報告の形と段階の語、TASK-02）を足した。ゴールを書いた |
 
 ## v0.6 追記（2026-12-10）R2c-3c-6 隔離フォルダーの片付け
 - 隔離フォルダー（B:\quarantine）の削除は L1。消せるのは頭が自分で作った名前（civitai_<版番号>.safetensors）だけで、current.json で installed になり、checkpoints に同じ大きさのコピーがあるときだけ（comfy_clean_quarantine、LLM の引数なし）。
@@ -154,3 +155,13 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 - 頭が作った名前以外（OllamaSetup.exe など）は、頭からは消さない。
 - 承認後の台詞は頭が決めた文（done_line）。LLM には作らせない。
 - 削除はごみ箱を通らない。
+
+## v0.16 追記（2026-12-15）失敗の3点報告（TASK-02）
+- 形: 頭は gpu_job ツールの失敗で say イベント kind=report を1つ出す。項目は text（表示する文）、stage（段階の語）、error（理由の語）、next（次に試す手1つ）。BHV-063-A の3点（どこまで進んだか＝stage、原因＝error と固定表の文、次の手＝next）にあたり、BHV-077 の「システム」の発話にあたる。
+- 文は頭の固定表から選ぶ。LLM には作らせない（SPEC-GATE-006）。表にない語は「うまくいきませんでした（語）」と「もう一度試す」。例外の本文・外部の文・パスは入れない。
+- 報告のあともターンは続け、ツールの結果は今のまま LLM に渡す。「報告でターンを終える」案は、results の下のコピーで試して既存テスト3本（LLM の2回目の返事が前提）が落ちたので取りやめた（2026-12-15）。LLM は次のターンから、recent_failures の理由の語で相談に乗れる（本文は渡さない）。
+- state_save_failed（ジョブを始める前の失敗）は報告しない。
+- 段階の語: not_started（llm_unload_failed）、llm_released（no_out_dir、bad_shape、list_failed、unknown_model、out_dir_failed、out_dir_link、comfy_not_running）、comfy_sent（comfy_ で始まるほかの語）、image_received（save_failed）、unknown（それ以外）。名前のある語が先。
+- 段階の語は体への約束。R4 以降の演出で、VRM のモーションや小物の位置を段階で変える。頭は語だけを送り、演出は体が決める。progress と report で同じ語を使う。
+- 成果物のパス: 今の comfy_generate の失敗の道では画像が保存されないので、パスは出さない。保存された成果物がある失敗の道ができたら、添付カード（BHV-077）をそのとき決める。
+- ゴール: ウィジェット型のローカル生成AIエージェント（コンシェルジュ・配信補佐）。参考のゲーム4本は記録に残っていない（演出は R4 以降に確かめる）。
