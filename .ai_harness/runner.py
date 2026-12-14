@@ -937,6 +937,19 @@ def pm():
     print("  次: タブ5 に貼る → 返事全体をコピー → [L]")
 
 
+APPROVE_WARN = re.compile(r"直す前でも(テストが)?通")
+
+
+def approve_note(block):
+    """2026-12-14 (TASK-09): a task the current code may already satisfy stops at the red step
+    ("no new test fails before the fix"). A note in TASKS.md alone did not stop the approval,
+    so warn on the approval screen and let a person check first."""
+    if APPROVE_WARN.search(block):
+        return ("[注意] このタスクは、今のコードがすでに満たしている見込みがあります。承認して進めると [2] の"
+                "「直す前のコードで1本も落ちない」で止まります。人が確かめてから承認してください")
+    return ""
+
+
 def approve():
     ts = [t for t in all_tasks() if t["pending"]]
     if not ts:
@@ -946,6 +959,9 @@ def approve():
     ok = []
     for t in ts:
         print("\n" + t["block"] + "\n")
+        note = approve_note(t["block"])  # 2026-12-14 (TASK-09): warn before approving
+        if note:
+            print(note)
         if ask("%s を承認します（[1] で選べるようになる）" % t["id"]):
             new_block = re.sub(r"^- 承認:\s*未.*$", "- 承認: 済 %s" % today(), t["block"], count=1, flags=re.M)
             text = text.replace(t["block"], new_block, 1)
@@ -1009,6 +1025,10 @@ def selftest():
             or "  - C1: a" not in got[0] or "終わり" in got[1] or "- 承認: 済" in got[1]
             or not all(PM_TITLE.match(g) for g in got)):
         bad.append("pm_blocks: %r" % [g.split("\n")[0] for g in got])
+    # 2026-12-14 (TASK-09): warn before approving a task that may already pass
+    if (not approve_note("- 目的・仕様:\n  - 直す前でもテストが通ってしまう\n")
+            or approve_note("- 種類: code\n- 合格条件:\n  - C1: a\n")):
+        bad.append("approve_note")
     print("SELFTEST %s tasks=%d selectable=%s" % ("OK" if not bad else "NG: " + "; ".join(bad), len(ts),
                                                  ",".join(t["id"] for t in ts if selectable(t)) or "なし"))
 
