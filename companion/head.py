@@ -39,6 +39,19 @@ ALWAYS_SCHEMAS = {  # SPEC-ARC-003 / SPEC-GATE-004
         "parameters": {"type": "object", "properties": {"reason": {"type": "string"}},
                        "required": ["reason"]}},
 }
+# TASK-03 (DESIGN v0.16 追記): the stage is chosen from the reason word only. Words named here
+# win over the comfy_ prefix rule, so a job that never reached the image tool is not "comfy_sent".
+GPU_REPORT_STAGES = {
+    "llm_unload_failed": "not_started",
+    "comfy_not_running": "llm_released",
+}
+# TASK-03: fixed text and next step per reason word. The LLM never writes these, so no outside
+# text or exception message can get into the report (SPEC-GATE-006).
+GPU_REPORT_LINES = {
+    "llm_unload_failed": ("画像を作る準備ができず、始められませんでした", "少し待ってからもう一度試す"),
+    "comfy_not_running": ("画像を作る仕組みが動いていませんでした", "画像生成を起動してからもう一度試す"),
+    "comfy_not_png": ("できあがったものが画像ではありませんでした", "もう一度試す"),
+}
 
 
 def load_config(path: str) -> dict:
@@ -133,8 +146,10 @@ class Head:
                                    cfg["approval"]["l1_timeout_s"], clock)
         self.failures_path = os.path.join(p["state_dir"], "failures.json")
         self.tools = dict(tools or {})
+        # TASK-03: the gate knows each tool by the name it is registered and called under, so the
+        # name the gate checks is always the name the head runs. The decl's levels and paths stay.
         self.gate = Gate(PathTable(_resolve(cfg["paths_table"])),
-                         [t["decl"] for t in self.tools.values()],
+                         [dict(t["decl"], name=n) for n, t in self.tools.items()],
                          FailureBook(read_json(self.failures_path, {})))
         self.system_prompt = _read_text(_resolve(cfg["system_prompt_file"]))
         self.state = self._load_or_migrate()
@@ -160,10 +175,24 @@ class Head:
         rec.update(payload)
         return self.log.append(rec)
 
-    def say(self, text: str, kind: str) -> dict:
-        """say event. The text is logged too (task12: report must match the log)."""
-        self.log_event("say", text=text, say_kind=kind)
-        return self.event("say", text=text, kind=kind)
+    def say(self, text: str, kind: str, **extra) -> dict:
+        """say event. The text is logged too (task12: report must match the log).
+        TASK-03: extra fields (stage, error, next of a report) go to both the log and the event,
+        so the log line and the event the user sees stay the same."""
+        self.log_event("say", text=text, say_kind=kind, **extra)  # TASK-03: same fields in the log
+        return self.event("say", text=text, kind=kind, **extra)  # TASK-03: and in the event
+
+    def _gpu_report(self, error) -> dict:
+        """TASK-03 (DESIGN v0.16 追記): one say kind=report for a failed gpu_job. Every field comes
+        from the reason word and fixed tables, never from the LLM or the tool's message text
+        (SPEC-GATE-006). A word that is not a plain reason word becomes "external_error", so no
+        path or outside text can get into the report or its log line."""
+        err = str(error)
+        if not SAFE_ERROR.fullmatch(err):  # only plain reason words or type names may pass
+            err = "external_error"
+        text, nxt = GPU_REPORT_LINES.get(err, ("うまくいきませんでした（" + err + "）", "もう一度試す"))
+        stage = GPU_REPORT_STAGES.get(err) or ("comfy_sent" if err.startswith("comfy_") else "unknown")
+        return self.say(text=text, kind="report", stage=stage, error=err, next=nxt)
 
     def _load_or_migrate(self) -> dict:
         cur = self.current.read()  # broken JSON raises: the head refuses to start
@@ -362,6 +391,8 @@ class Head:
         if ok and isinstance(upd, dict) and entry.get("download_update"):
             self._apply_download_update(upd, entry["download_update"])
         evs = []
+        if gpu and not ok:  # TASK-03: tell the user once; res for the LLM is left as it is
+            evs.append(self._gpu_report(res.get("error")))
         if ok and isinstance(screen, dict):
             evs.append(self.event("screen", **{k: v for k, v in screen.items() if k not in ("type", "ts")}))
         return res, evs

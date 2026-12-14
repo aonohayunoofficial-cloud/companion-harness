@@ -81,7 +81,7 @@
 - 完了条件:
   - TASK-03 の目的・仕様が書ける状態になる。
 
-### - [ ] TASK-03: 3点報告を出す（TASK-02 で決めた形）
+### - [x] TASK-03: 3点報告を出す（TASK-02 で決めた形）（完了 2026-12-15）
 - 種類: code
 - 目的・仕様:
   - DESIGN.md v0.16 の「v0.16 追記」（2026-12-15）のとおり。gpu_job ツール（今は comfy_generate）がエラーを返したら、頭は say イベント kind=report を1つ出す。イベントの項目は text・stage・error・next。
