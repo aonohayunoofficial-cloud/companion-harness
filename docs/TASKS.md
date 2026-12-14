@@ -192,3 +192,35 @@
   - C1: 終了保存とターン末尾保存が連続して失敗した場合の通知・応答継続・再試行の方針が DESIGN.md または SPEC に明記される。
   - C2: 実装が必要な場合、テストで確かめられる合格条件つきの code タスクが作成できる状態になる。
 - もとの案: `20261214-214615_quality.md`、`20261214-214522_audit_TASK-07.md`（連続書き込み失敗の検討事項と統合）
+
+### - [ ] TASK-14: failures.json の保存・ログ二重失敗と保存失敗ログの引数を確かめる
+- 承認: 未（PM 追加 2026-12-14）
+- 種類: code
+- 優先度: 中
+- 目的・仕様:
+  - `Head._save_heavy_job_state()` で `current.json` の保存は成功し、直後の `failures.json` 保存とそれを記録する `log_event()` の両方が失敗した場合でも、開始を取り消さず、終了結果も保存失敗扱いにせず、`self.log_failure` に例外の型名が残ることをテストで確かめる。
+  - 保存失敗時に `log_event()`（`Head._log_save_failed`）へ渡る引数に、対象ファイルの `save_failed` と例外の型名だけが含まれ、保存例外の本文が含まれないこともテストで確かめる。
+  - 直す前でも通る見込み（TASK-12 の実装ですでに満たしている可能性が高いため、承認前に人が確かめ、必要なら回帰テストとして扱うか判断する）。
+- 対象ファイル:
+  - `companion/head.py`
+- 手本テスト: `companion/tests/test_task_12_heavy_job_log_failures.py`
+- 合格条件:
+  - C1: 開始時に `current.json` の保存が成功し、直後の `failures.json` 保存と `log_event()` がともに `OSError` を出しても、頭は落ちず、GPU ツールが実行され、`self.log_failure` にログ例外の型名が残り、終了後の `current.json` は `done` と `finished_at` で閉じる。
+  - C2: 終了時に `current.json` の保存が成功し、直後の `failures.json` 保存と `log_event()` がともに `OSError` を出しても、頭は落ちず、LLM へのツール結果は元の `result=ok`（`record="save_failed"` なし）のまま届き、`self.log_failure` にログ例外の型名が残る。
+  - C3: 保存失敗ログが呼ばれるとき、渡された引数には `save_failed` と保存例外の型名だけが含まれ、保存例外の本文はログ引数にも LLM に渡るメッセージにも含まれない。
+- もとの案: `20261214-222338_audit_TASK-12.md`、`20261214-222433_quality.md`
+
+### - [ ] TASK-15: self.log_failure の未発生表現と参照・リセット方針を決める
+- 承認: 未（PM 追加 2026-12-14）
+- 種類: design
+- 優先度: 低
+- 目的・仕様:
+  - TASK-12 で導入したメモリ内の診断用フィールド `self.log_failure` について、共通前提「null の値を作らない」の適用範囲（メモリ内の `None` を許容するか、未発生時は保持しないか）を確認する。
+  - 診断や監視で参照する場合の参照手段と、リセット（いつ消すか、上書き保持のままでよいか）の方針を決め、必要なら `code` タスクを足す。
+- 対象ファイル:
+  - `docs/DESIGN.md`
+- 手本テスト: `companion/tests/test_task_12_heavy_job_log_failures.py`
+- 合格条件:
+  - C1: `self.log_failure` の未発生時の表現（`None` 許容か未設定か）と、参照・リセットの方針が `docs/DESIGN.md` または SPEC に明記される。
+  - C2: 実装の変更が必要な場合、テストで確かめられる合格条件つきの `code` タスクが作成できる状態になる。
+- もとの案: `20261214-222338_audit_TASK-12.md`、`20261214-222433_quality.md`
