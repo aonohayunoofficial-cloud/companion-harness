@@ -19,8 +19,8 @@ echo  [K] quality (tab 4): make request / read reply
 echo  [L] PM (tab 5): make request / read reply
 echo  [V] approve tasks added by PM
 echo  [O] open outbox folder (files to attach)
-echo  [T] [P] [A] [H] [M] copy the first message of a NEW chat:
-echo        tester / programmer / auditor / quality / PM
+echo  [T] [P] [A] [H] [M] copy the first message of a NEW chat
+echo        role and model: table at the top. edit .ai_harness\roles.txt to change
 echo  [E] exit
 echo ====================================================
 set "choice="
@@ -33,11 +33,11 @@ if /i "%choice%"=="K" ("%PY%" .ai_harness\runner.py quality & pause & goto menu)
 if /i "%choice%"=="L" ("%PY%" .ai_harness\runner.py pm & pause & goto menu)
 if /i "%choice%"=="V" ("%PY%" .ai_harness\runner.py approve & pause & goto menu)
 if /i "%choice%"=="O" (start "" "%~dp0.ai_harness\outbox" & goto menu)
-if /i "%choice%"=="T" (call :pre 1_QA_preamble.md & goto menu)
-if /i "%choice%"=="P" (call :pre 2_CODER_preamble.md & goto menu)
-if /i "%choice%"=="A" (call :pre 3_AUDITOR_preamble.md & goto menu)
-if /i "%choice%"=="H" (call :pre 4_QUALITY_preamble.md & goto menu)
-if /i "%choice%"=="M" (call :pre 5_PM_preamble.md & goto menu)
+if /i "%choice%"=="T" ("%PY%" .ai_harness\runner.py pre 1 & pause & goto menu)
+if /i "%choice%"=="P" ("%PY%" .ai_harness\runner.py pre 2 & pause & goto menu)
+if /i "%choice%"=="A" ("%PY%" .ai_harness\runner.py pre 3 & pause & goto menu)
+if /i "%choice%"=="H" ("%PY%" .ai_harness\runner.py pre 4 & pause & goto menu)
+if /i "%choice%"=="M" ("%PY%" .ai_harness\runner.py pre 5 & pause & goto menu)
 if /i "%choice%"=="E" exit /b
 goto menu
 :pre

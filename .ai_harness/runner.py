@@ -536,7 +536,81 @@ def commit_push(paths, msg, quality=False):
     return True
 
 
+import builtins
+
+ROLES = H / "roles.txt"
+PRE_FILES = {1: "1_QA_preamble.md", 2: "2_CODER_preamble.md", 3: "3_AUDITOR_preamble.md",
+             4: "4_QUALITY_preamble.md", 5: "5_PM_preamble.md"}
+TAB_RX = re.compile(r"タブ([1-5])(?![・、0-9])(（[^）]*）)?")
+_ROLES = []
+
+
+def parse_roles(text):
+    """2026-12-15: {tab: (letter, role, model)} from roles.txt lines like 'T 1 テスター GPT-6.2 Sol'.
+    Intent: which model plays which role lives in one file a person can edit; the menu table,
+    the step lines and the first message of a new chat are all made from it."""
+    out = {}
+    for line in text.replace("\r\n", "\n").split("\n"):
+        p = line.strip().split(None, 3)
+        if len(p) == 4 and not p[0].startswith("#") and p[1] in ("1", "2", "3", "4", "5"):
+            out[int(p[1])] = (p[0], p[2], p[3].strip())
+    return out
+
+
+def load_roles():
+    """roles.txt, read once per run. Missing file: an empty dict, so the old names stay."""
+    if not _ROLES:
+        _ROLES.append(parse_roles(read(ROLES)))
+    return _ROLES[0]
+
+
+def tagged(s, rs=None):
+    """2026-12-15: 'タブ2（プログラマー）' or 'タブ2' -> 'タブ2（P プログラマー / Claude Opus 5.5）'.
+    Intent: every printed step says which chat (and model) to use. 'タブ1・4・5' is left as is."""
+    rs = load_roles() if rs is None else rs
+
+    def f(m):
+        r = rs.get(int(m.group(1)))
+        return "タブ%s（%s %s / %s）" % (m.group(1), r[0], r[1], r[2]) if r else m.group(0)
+    return TAB_RX.sub(f, s)
+
+
+def print(*args, **kw):
+    """2026-12-15: every message of this runner goes through tagged() (see above)."""
+    builtins.print(*[tagged(a) if isinstance(a, str) else a for a in args], **kw)
+
+
+def show_roles():
+    """2026-12-15: the role/model table at the top of every menu."""
+    rs = load_roles()
+    if not rs:
+        builtins.print("  （役とモデルの表 .ai_harness/roles.txt がありません）")
+        return
+    for n in sorted(rs):
+        builtins.print("  %s タブ%d %s : %s" % (rs[n][0], n, rs[n][1], rs[n][2]))
+
+
+def pre_text(n, rs):
+    """2026-12-15: the first message of a new chat. Its first line (the chat title) is made from
+    roles.txt so the title shows the letter, the role and the model; the preamble files stay."""
+    lines = read(H / "preambles" / PRE_FILES[n]).replace("\r\n", "\n").split("\n")
+    r = rs.get(n)
+    if r:
+        lines[0] = "%s %s / %s（タブ%d・5AI ハーネス / companion）" % (r[0], r[1], r[2], n)
+    return "\n".join(lines)
+
+
+def pre(n):
+    """[T][P][A][H][M] in the menu: copy the first message of a new chat for tab n."""
+    text = pre_text(n, load_roles())
+    CLIP.write_text(text, encoding="utf-8", newline="\n")
+    copy_file(CLIP)
+    builtins.print("コピーしました: %s" % text.split("\n", 1)[0])
+    builtins.print("新しいチャットの最初に貼り、「待機」の返事を待ってください")
+
+
 def status():
+    show_roles()  # 2026-12-15: which model plays which role, at the top of every menu
     print("HEAD=%s" % git("rev-parse", "--short", "HEAD")[1].strip())
     if STATE.exists():
         st = load_state()
@@ -1128,6 +1202,20 @@ def selftest():
     got2 = pm_blocks("### - [ ] TASK-NEW: a\n- 種類: code\n- 後回し: b - c\n", 1)
     if len(got2) != 1 or "後回し" in got2[0]:
         bad.append("pm_blocks 後回し")
+    # 2026-12-15: the role/model table (roles.txt), the tagged step lines and the chat title
+    rs = parse_roles("# c\nT 1 テスター GPT-6.2 Sol\nP 2 プログラマー Claude Opus 5.5\nx\nQ 9 a b\n")
+    if rs != {1: ("T", "テスター", "GPT-6.2 Sol"), 2: ("P", "プログラマー", "Claude Opus 5.5")}:
+        bad.append("roles parse")
+    if (tagged("タブ2（プログラマー）宛て", rs) != "タブ2（P プログラマー / Claude Opus 5.5）宛て"
+            or tagged("タブ1 に貼る", rs) != "タブ1（T テスター / GPT-6.2 Sol） に貼る"
+            or tagged("タブ1・4・5", rs) != "タブ1・4・5" or tagged("タブ3（監査）", rs) != "タブ3（監査）"
+            or tagged(tagged("タブ2", rs), rs) != tagged("タブ2", rs)):
+        bad.append("roles tagged")
+    head1 = pre_text(1, rs).split("\n")
+    if head1[0] != "T テスター / GPT-6.2 Sol（タブ1・5AI ハーネス / companion）" or len(head1) < 3:
+        bad.append("pre_text")
+    if sorted(parse_roles(read(ROLES))) != [1, 2, 3, 4, 5]:
+        bad.append("roles.txt")
     print("SELFTEST %s tasks=%d selectable=%s" % ("OK" if not bad else "NG: " + "; ".join(bad), len(ts),
                                                  ",".join(t["id"] for t in ts if selectable(t)) or "なし"))
 
@@ -1138,6 +1226,9 @@ if __name__ == "__main__":
     steps = {"start": start, "next": next_step, "status": status, "copy": recopy, "abort": abort,
              "quality": quality, "pm": pm, "approve": approve, "t": selftest}
     arg = sys.argv[1] if len(sys.argv) > 1 else ""
+    if arg == "pre" and len(sys.argv) > 2 and sys.argv[2] in ("1", "2", "3", "4", "5"):  # 2026-12-15: [T][P][A][H][M]
+        pre(int(sys.argv[2]))
+        raise SystemExit(0)
     if arg not in steps:
         raise SystemExit("usage: runner.py " + " | ".join(steps))
     steps[arg]()
