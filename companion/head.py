@@ -144,6 +144,7 @@ class Head:
         self.emit = self._outbox.extend
         self.run_locked = lambda fn, *a: self._outbox.extend(fn(*a))
         self._recover_download()
+        self._recover_heavy_job()  # TASK-01: a heavy job cut by a crash must not stay "running"
 
     # ---- basics
     def event(self, type_: str, **payload) -> dict:
@@ -315,13 +316,20 @@ class Head:
         entry = self.tools[name]
         if entry.get("background"):
             return self._start_background(name, args, h, info, extra or {})
+        gpu = bool(entry.get("gpu_job"))  # TASK-01: only gpu_job tools get a heavy_job record
+        if gpu:
+            self._heavy_job_open(name)  # TASK-01: saved before the LLM is unloaded (BHV-061)
+        res = None  # TASK-01: bound before try, so finally can always read it
         try:
-            if entry.get("gpu_job") and not self._release_llm():
+            if gpu and not self._release_llm():
                 res = {"result": "error", "error": "llm_unload_failed"}
             else:
                 res = entry["run"](args)
         except Exception as e:  # a tool bug must not kill the head
             res = {"result": "error", "error": type(e).__name__}  # no message text (SPEC-GATE-006)
+        finally:
+            if gpu:  # TASK-01: always close the record, never leave "running"
+                self._heavy_job_close(isinstance(res, dict) and res.get("result") == "ok")
         if not isinstance(res, dict):
             res = {"result": "error", "error": "bad tool result"}
         res = dict(res)
@@ -346,6 +354,24 @@ class Head:
         if ok and isinstance(screen, dict):
             evs.append(self.event("screen", **{k: v for k, v in screen.items() if k not in ("type", "ts")}))
         return res, evs
+
+    def _heavy_job_open(self, name: str) -> None:
+        """TASK-01 (SPEC-JOB-001 / BHV-061): write heavy_job as "running" and save it (rename)
+        before the LLM is unloaded, so a crash at any later point is visible on the next start.
+        Only one gpu_job at a time is assumed; locking is decided in TASK-08."""
+        self.state["heavy_job"] = {"target": name, "task": "tool",
+                                   "started_at": self.clock().isoformat(timespec="seconds"),
+                                   "resume_from": None, "status": "running"}
+        self._save_state()
+
+    def _heavy_job_close(self, ok: bool) -> None:
+        """TASK-01 (BHV-063): close the same record as "done" or "failed" with finished_at and
+        save it. Failures include an LLM that could not be unloaded and a tool exception."""
+        hj = dict(self.state.get("heavy_job") or {})
+        hj.update({"status": "done" if ok else "failed",
+                   "finished_at": self.clock().isoformat(timespec="seconds")})
+        self.state["heavy_job"] = hj
+        self._save_state()
 
     def _apply_download_update(self, upd: dict, allowed) -> None:
         """R2c-3c-7: a tool asks the head to change the download record. Same version only."""
@@ -532,6 +558,19 @@ class Head:
         else:
             return
         self.current.write(self.state)
+
+    def _recover_heavy_job(self) -> None:
+        """TASK-01 (BHV-063): a heavy_job left "running" means the head stopped mid-job.
+        Mark it "failed" with finished_at, save it (rename) and log one line. Records that are
+        already closed are left alone, so later starts change nothing."""
+        hj = self.state.get("heavy_job")
+        if not isinstance(hj, dict) or hj.get("status") != "running":
+            return
+        hj = dict(hj)
+        hj.update({"status": "failed", "finished_at": self.clock().isoformat(timespec="seconds")})
+        self.state["heavy_job"] = hj
+        self.log_event("heavy_job", result="interrupted", target=hj.get("target"))
+        self._save_state()
 
     def cancel_background(self) -> list:
         ev = self.bg_cancel

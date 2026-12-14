@@ -12,7 +12,7 @@
 - 種類: code はハーネスで進める。design と manual は人が進め、終わったら手で [x] にする。
 - 合格条件（2026-12-14、5AI ハーネス v2）: code のタスクは「- 合格条件:」に C1… を書く（ないと選べない）。監査は C と安全の項目 S1〜S5 ごとに合否を出し、修正は1回まで。改善案は品質管理と PM が扱い、PM の追加は「- 承認: 未」で、人が [V] で承認するまで選べない。
 
-### - [ ] TASK-01: 重いジョブの前に heavy_job を current.json に書き、終わったら閉じる
+### - [x] TASK-01: 重いジョブの前に heavy_job を current.json に書き、終わったら閉じる（完了 2026-12-14）
 - 種類: code
 - 目的・仕様:
   - SPEC-JOB-001 / BHV-061 / BHV-063。gpu_job の印のあるツール（今は comfy_generate）を実行する直前、LLM を降ろす前に state["heavy_job"] を書いて保存する（rename による置き換え、_save_state）。
