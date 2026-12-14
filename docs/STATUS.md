@@ -593,3 +593,10 @@
 - やったこと: `companion/head.py` に固定表 `GPU_REPORT_STAGES` と `GPU_REPORT_LINES` および `_gpu_report` を追加し、`say` で追加項目をイベントとログの双方へ記録できるように拡張した。gpu_job 実行後のエラー時に `kind=report` の `say` イベントを1つ出し、LLM へのツール結果（`res`）は変更せずターンを継続するようにした。また、`Gate` へのツール登録時に辞書のキー名を `decl` の `name` に揃えるようにした。あわせて `companion/tests/test_task03_gpu_report.py`（6本）を追加した。
 - テスト: 366 + 6 = 372 本（全件 OK）
 - 教訓: `say` に `**extra` を渡す際、`type`・`ts`・`say_kind` などの予約キーと衝突しない項目名（`stage`、`error`、`next`）に限定して扱うことで、イベントと JSONL ログの整合性を安全に保てる。
+
+## 2026-12-14 TASK-19 ComfyUI 未起動時の接続失敗から3点報告までを理由語の差し替えなしで確かめる
+- 日付: 2026-12-14
+- 意図: ComfyUI 未起動（接続拒否）時に、理由語の差し替えなしで実クライアント・実ツール・Head を一気通貫で通し、LLM アンロード後の失敗として利用者に具体的な ComfyUI 起動案内を出しつつ、ジョブ状態が確実に閉じられ例外本文も漏れないことを保証するため。
+- やったこと: `companion/head.py` の `GPU_REPORT_LINES["comfy_not_running"]` の文言と次の手順に「ComfyUI」を明記し、起動すべきプログラムが利用者に分かるように改善した。あわせて偽 HTTP 接続で `ConnectionRefusedError` を発生させ、実クライアント・実ツール・Head を通して報告イベント・`current.json` の終了記録・ログおよび LLM へのツール結果の秘匿性を検証する `companion/tests/test_task19_comfy_connection_refused.py`（2本）を追加した。
+- テスト: 372 + 2 = 374 本（全件 OK）
+- 教訓: テストでツールの返り値（理由語）を直接差し替えると実クライアントからツール境界までの例外変換の退行を見逃すため、HTTP 接続層だけを偽にして実経路を通す回帰テストが有効である。

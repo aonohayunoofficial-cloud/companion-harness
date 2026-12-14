@@ -49,7 +49,8 @@ GPU_REPORT_STAGES = {
 # text or exception message can get into the report (SPEC-GATE-006).
 GPU_REPORT_LINES = {
     "llm_unload_failed": ("画像を作る準備ができず、始められませんでした", "少し待ってからもう一度試す"),
-    "comfy_not_running": ("画像を作る仕組みが動いていませんでした", "画像生成を起動してからもう一度試す"),
+    # TASK-19: name the program the user has to start, so the next step is something they can do
+    "comfy_not_running": ("ComfyUI が動いていませんでした", "ComfyUI を起動してからもう一度試す"),
     "comfy_not_png": ("できあがったものが画像ではありませんでした", "もう一度試す"),
 }
 
