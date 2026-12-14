@@ -121,6 +121,8 @@ class Head:
         self.history = []
         self.busy = False
         self.queue = []
+        # TASK-12: type name of the last failed save-failure log line (memory only, never sent to the LLM)
+        self.log_failure = None
         # R2e-6: facility list (BHV-066). Read first, so a broken file stops the head
         # before anything is opened or written. No setting = empty list (old configs).
         fdir = cfg.get("facilities_dir")
@@ -364,23 +366,33 @@ class Head:
             evs.append(self.event("screen", **{k: v for k, v in screen.items() if k not in ("type", "ts")}))
         return res, evs
 
+    def _log_save_failed(self, file: str, error: str) -> None:
+        """TASK-12: log one heavy_job save failure. The log itself may fail (for example an
+        OSError from the log file); that must not stop the state undo in open or the tool result
+        in close, so the outcome of saving is kept apart from the outcome of logging.
+        A log failure keeps only its exception type name in memory (self.log_failure); the
+        message text is dropped and nothing of it reaches the LLM (SPEC-GATE-006)."""
+        try:
+            self.log_event("heavy_job", result="save_failed", file=file, error=error)
+        except Exception as e:  # TASK-12: any log error; keep only the type name
+            self.log_failure = type(e).__name__
+
     def _save_heavy_job_state(self) -> bool:
         """TASK-07: the same two writes as _save_state (current.json by rename, then
         failures.json), but the outcome is returned instead of raised. False only when
         current.json was not written. A failures.json error alone keeps current.json as the
         truth and returns True; failures.json is written again at the next save.
-        Only the exception type name is logged (SPEC-GATE-006)."""
+        Only the exception type name is logged (SPEC-GATE-006).
+        TASK-12: logging goes through _log_save_failed, so a failing log never changes the result."""
         try:
             self.current.write(self.state)
         except OSError as e:
-            self.log_event("heavy_job", result="save_failed", file="current.json",
-                           error=type(e).__name__)
+            self._log_save_failed("current.json", type(e).__name__)  # TASK-12: a log error cannot escape
             return False
         try:
             atomic_write_json(self.failures_path, self.gate.failures.to_dict())
         except OSError as e:
-            self.log_event("heavy_job", result="save_failed", file="failures.json",
-                           error=type(e).__name__)
+            self._log_save_failed("failures.json", type(e).__name__)  # TASK-12: a log error cannot escape
         return True
 
     def _heavy_job_open(self, name: str) -> bool:
