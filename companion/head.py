@@ -371,9 +371,12 @@ class Head:
         OSError from the log file); that must not stop the state undo in open or the tool result
         in close, so the outcome of saving is kept apart from the outcome of logging.
         A log failure keeps only its exception type name in memory (self.log_failure); the
-        message text is dropped and nothing of it reaches the LLM (SPEC-GATE-006)."""
+        message text is dropped and nothing of it reaches the LLM (SPEC-GATE-006).
+        TASK-14: the record kind is "save_failed" and it carries only two values, the file
+        that was not saved and the save exception's type name, so no other text can slip in."""
         try:
-            self.log_event("heavy_job", result="save_failed", file=file, error=error)
+            # TASK-14: kind "save_failed" + only file and type name (no result key, no message text)
+            self.log_event("save_failed", file=file, error=error)
         except Exception as e:  # TASK-12: any log error; keep only the type name
             self.log_failure = type(e).__name__
 

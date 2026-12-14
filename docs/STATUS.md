@@ -560,3 +560,10 @@
 - やったこと: `companion/head.py` に `Head._log_save_failed()` とメモリ専用の `self.log_failure` を追加し、保存失敗ログの例外を捕捉して型名のみを保持するように変更した。あわせて `companion/tests/test_task_12_heavy_job_log_failures.py` を追加し、保存と直後のログが二重失敗した際の状態復元・結果返却・例外本文の非漏えいを検証した。
 - テスト: 361 + 2 = 363 本（全通過）
 - 教訓: なし
+
+## 2026-12-14 TASK-14 failures.json の保存・ログ二重失敗と保存失敗ログの引数を確かめる
+- 日付: 2026-12-14
+- 意図: `Head._save_heavy_job_state()` で `current.json` 保存成功後に `failures.json` 保存と `log_event()` が二重失敗しても開始取消や終了結果の保存失敗化をせず `self.log_failure` に型名が残ること、および保存失敗ログの引数に `save_failed`・対象ファイル・例外の型名のみが渡り例外本文が含まれないことを検証する。
+- やったこと: `companion/head.py` の `Head._log_save_failed()` で `log_event()` の種別を `"save_failed"` にし、引数として対象ファイル名と例外の型名のみを渡すように整理した。あわせて `companion/tests/test_task_14_heavy_job_failure_logging.py` を追加し、開始・終了それぞれの `failures.json` とログの二重失敗時の動作および保存失敗ログ引数・LLM 入力の非漏えいを検証した。
+- テスト: 363 + 3 = 366 本（全通過）
+- 教訓: なし
