@@ -2,7 +2,7 @@
 
 ## 共通前提（ハーネスが毎回添付する）
 - プロジェクト: デスクトップAIコンパニオンの「頭」（A:\workspace\companion\、Python 3.15、Windows）。正の記録は docs\STATUS.md と docs\specs\SPEC-AGENT-002_v2.3。
-- テスト: unittest（pytest は使わない）。`python -m unittest discover -s companion\tests -p "test_*.py"`。今の基準 349 本 OK（2026-12-13）。
+- テスト: unittest（pytest は使わない）。`python -m unittest discover -s companion\tests -p "test_*.py"`。今の基準 355 本 OK（2026-12-14、TASK-01 のあと）。
 - テストの約束: 新しいテストは直す前のコードで落ちること。既存のテストは書き換えない。書き込みは tests\ の下の一時フォルダー（tempfile.mkdtemp(dir=HERE)）だけ。ネットワーク、本物の Ollama・ComfyUI は使わない（MockLLM、偽の接続を使う）。skip は使わない。
 - 安全の約束（壊さない）: 門（gate.py と paths.yaml）を通らない書き込みをしない。外部の文章とエラーの本文を LLM に渡さない（理由の語だけ、SPEC-GATE-006）。L1 は承認カードを通す。施設名をコードに書かない。null の値を作らない（実測前の数を作らない）。
 - 触らない: harness\（R3 まで）、prompts\system.md（R3 の比較まで）、config\paths.yaml（タスクに書かれたときだけ）。
@@ -38,22 +38,30 @@
   - C4: ツールが例外を出したら heavy_job を failed で閉じ、LLM に渡るメッセージに例外の本文を入れない。
   - C5: 起動時に heavy_job が running のまま残っていたら、failed と finished_at を入れて保存し、ログに1行だけ残す。
   - C6: gpu_job でないツールと、門で拒否された呼び出しでは、heavy_job を running で残さない。
-### - [ ] TASK-07: heavy_job の失敗の道（保存・ログ・後処理の例外）
+### - [ ] TASK-07: heavy_job の失敗の道（保存の失敗と後始末の例外）
 - 種類: code
 - 目的・仕様:
-  - TASK-01 のあとに行う。TASK-01 の監査（2026-12-13、2〜4回目の REJECT）で出た失敗の道を、テストを先に書いて決める。
-  - 開く保存のあとでログに失敗しても running を残さない（failed で閉じる）。そのとき LLM を降ろさず、ツールも動かさない。
-  - 閉じる保存の失敗を握りつぶさない。「ツールは成功したが記録に失敗した」を呼び出し側が区別できるようにする。ツールの成功に伴う状態の更新（download_update）は失わない。
-  - 後処理や閉じる処理の例外が、先に起きた例外を消さない。成功のあとの後処理で失敗したら failed にする。
-  - current.json は保存できたが failures.json だけ失敗した場合を扱う。
-  - run が直接例外を出す GPU ツール、門が拒否したら出力が作られないこと、既存の heavy_job があるときに gpu_job でないツールを動かしても記録が変わらないこと、をそれぞれ確かめる。
-  - 例外の本文は LLM にも記録にも入れない（型の名前だけ）。
+  - TASK-01 のあとに行う。TASK-01 の監査（2026-12-13、2〜4回目の REJECT）と品質管理・PM（2026-12-14）で出た失敗の道を、テストを先に書いて決める。
+  - 開く保存（_heavy_job_open の _save_state）に失敗したら、LLM を降ろさず、ツールも動かさない。メモリの heavy_job は開く前の値に戻す（running をメモリに残すと、ターンの終わりの保存でディスクに書かれてしまうため）。
+  - 閉じる保存の失敗を握りつぶさず、頭も落とさない。「ツールは成功したが記録に失敗した」を LLM への結果で区別できるようにする。ツールの結果は失わない。
+  - 後始末（閉じる保存）の例外が、先に起きたツールの例外を消さない。
+  - current.json は保存できたが failures.json だけ失敗した場合は、current.json を正として続ける。
+  - 例外の本文は LLM にもログにも current.json にも入れない（型の名前だけ）。
+  - 失敗の作り方（テストと実装の共通の約束）: 保存の失敗は、テストが Head のインスタンスの `head.current.write`（current.json）か、head モジュールの `atomic_write_json`（failures.json）を差し替えて OSError を出して作る。どの書き込みを失敗させるかは、呼ばれた回数ではなく中身で決める（例: heavy_job.status が running の current.json の書き込み）。失敗させるのは1回だけで、そのあとの書き込みは通す。実装は今の `_save_state` のとおり、この2つを通して保存する。
+  - 範囲外: 同時実行（TASK-08）、門・L1 承認で止まる呼び出し（TASK-09）、起動時の回復中の保存の失敗（TASK-10）、resume_from の表し方（TASK-11）。監査はこれらを否の理由にせず「次のタスク:」に書く。
+  - 意図（2026-12-14）: 失敗の作り方を先に決め、テスターとプログラマーの食い違い（TASK-01 の4往復の原因）をなくす。今のコードがすでに満たしていて直す前から通るもの（run の例外だけ、既存の記録と gpu_job でないツール）は、合格条件にしない。今の _heavy_job_open はログを書かないので、「開く保存のあとのログの失敗」は外した。
   - 参考（人が見る用）: 4往復目の head.py の案を results\head.py.*-split.bak に控えてある。
 - 対象ファイル:
   - `companion/head.py`
 - 手本テスト: `companion/tests/test_heavy_job_state.py`
 - 完了条件:
-  - 上の各場合に、直す前のコードで落ちるテストがあり、直したあと全テストが OK（基準＋新しい本数）。
+  - 各合格条件に、直す前のコードで落ちるテストがあり、直したあと全テストが OK（基準 355＋新しい本数）。
+  - head.py の変更は小さく保つ（目安 80 行以内。人が読んで確かめられる大きさにするため）。
+- 合格条件:
+  - C1: heavy_job が running の current.json の書き込みが失敗したら、LLM の unload も ComfyUI への要求も起きない。LLM へのツール結果は result=error、error=state_save_failed で、例外の本文を含まない。メモリと current.json の heavy_job は開く前のまま（前がなければキーなし、前に閉じた記録があればそのまま）。頭は落ちず、LLM の次の返事まで進む。
+  - C2: heavy_job が running の current.json は書けて、その直後の failures.json の書き込みだけが失敗したら、ジョブは続き（unload と生成が行われる）、heavy_job は done と finished_at で閉じて current.json に保存される。頭は落ちず、ログに例外の本文を書かない（型の名前は書いてよい）。
+  - C3: ツールが ok を返したあと、閉じる current.json の書き込み（heavy_job に finished_at がある最初の書き込み）が失敗しても、頭は落ちない。LLM へのツール結果は result=ok のままで record=save_failed が足され、ツールが返したほかの項目も失われない。ターンの終わりには current.json の heavy_job が done と finished_at になっている（running を残さない）。
+  - C4: gpu_job ツールの run が直接例外を出し、さらに閉じる current.json の書き込みも1回失敗したとき、頭は落ちない。LLM へのツール結果の error は最初の例外の型の名前のまま（保存の失敗に置き換えない）で、record=save_failed が足される。ターンの終わりには current.json の heavy_job が failed と finished_at になっている。例外の本文は LLM・ログ・current.json のどこにも入らない。
 
 ### - [ ] TASK-08: 重いジョブの同時実行をどう扱うか決める
 - 種類: design
@@ -107,14 +115,48 @@
 
 ## PM 追加（未承認）
 
-#
+### - [ ] TASK-09: 門・L1 承認で止まる GPU ツール呼び出しで副作用が起きないことを確かめる
 - 承認: 未（PM 追加 2026-12-14）
+- 種類: code
+- 優先度: 中
+- 目的・仕様:
+  - 門（gate）で拒否された GPU ツール呼び出し、および L1 承認待ち・拒否となった GPU ツール呼び出しで、`heavy_job` の開始保存・LLM のアンロード・ツール本体の起動・出力先の作成がいずれも行われないことを直接観測するテストを追加し、必要なら `head.py` の順序を直す。
+  - 門で拒否された呼び出しのあとに `heavy_job` が `None`（または直前の状態のまま変更されないこと）を厳密に確かめる。
+  - 取り込みの注（2026-12-14）: 対象ファイルから tests を外した（テストはテスターが書くため）。TASK-07 の案にあった「門が拒否したら出力が作られない」はこちらにまとめた。今のコードですでに満たしている見込みがあり、そのときは直す前でもテストが通ってしまうので、承認の前に人が確かめる。
+- 対象ファイル:
+  - `companion/head.py`
+- 手本テスト: `companion/tests/test_heavy_job_state.py`
+- 合格条件:
+  - C1: 門で拒否された GPU ツール呼び出しで、開始保存・LLM アンロード・ツール起動・出力先作成がいずれも起きず、`heavy_job` が `None`（未設定）のままである。
+  - C2: L1 承認待ち・拒否となった GPU ツール呼び出しで、開始保存・LLM アンロード・ツール起動・出力先作成がいずれも起きない。
+- もとの案: `20261214-211719_quality.md`、`20261214-211516_audit_TASK-01.md`（確認メモと統合）
 
-#
+### - [ ] TASK-10: 起動時復旧で保存に失敗したときのログ重複・欠落の方針を決める
 - 承認: 未（PM 追加 2026-12-14）
+- 種類: design
+- 優先度: 中
+- 目的・仕様:
+  - `Head._recover_heavy_job()` で中断ログ出力後に `_save_state()` が失敗すると、次回起動時に同じ `running` を再検出し中断ログが重複し得る。逆に保存を先にするとログ欠落が起き得る。
+  - 仕様（SPEC・DESIGN）にない挙動のため、ジョブの識別方法、保存とログの順序、再試行時の扱いを決め、必要なら code のタスクを足す。
+- 対象ファイル:
+  - `docs/DESIGN.md`
+- 手本テスト: `companion/tests/test_heavy_job_state.py`
+- 合格条件:
+  - C1: 復旧時の保存失敗・ログ失敗における順序と重複防止の方針が DESIGN.md または SPEC に明記される。
+  - C2: 実装が必要な場合、テストで確かめられる合格条件つきの code タスクが作成できる状態になる。
+- もとの案: `20261214-211719_quality.md`
 
-#
+### - [ ] TASK-11: heavy_job の resume_from 未設定表現を共通前提・SPEC とそろえる方針を決める
 - 承認: 未（PM 追加 2026-12-14）
-
-#
-- 承認: 未（PM 追加 2026-12-14）
+- 種類: design
+- 優先度: 中
+- 目的・仕様:
+  - `heavy_job["resume_from"]` に `None` を入れ JSON 上 `null` として保存している点について、共通前提の「null の値を作らない（実測前の数を作らない）」および SPEC-AGENT-002 との整合を確認する。
+  - 未設定時はキーを省略するか、`resume_from` に限り `null` を許容する例外として明文化するかを決める。
+- 対象ファイル:
+  - `docs/DESIGN.md`
+- 手本テスト: `companion/tests/test_heavy_job_state.py`
+- 合格条件:
+  - C1: `resume_from` の未設定表現（キー省略か明示的 `null` の例外規定か）が SPEC または DESIGN.md に明記される。
+  - C2: キー省略を選ぶ場合、変更とテスト追加を行う code タスクが作成できる状態になる。
+- もとの案: `20261214-211719_quality.md`

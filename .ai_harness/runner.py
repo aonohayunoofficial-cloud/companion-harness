@@ -865,25 +865,42 @@ def quality():
     print("  次: タブ4 に貼る → 返事全体をコピー → [K]")
 
 
+PM_TITLE = re.compile(r"### - \[ \] TASK-\d+: \S")
+
+
+def pm_blocks(t, nxt):
+    """Cut the PM reply into task blocks numbered from nxt, each marked unapproved.
+    Intent: a block ends at the next '# ' or '## ' heading, a '---' line or a line starting
+    with 却下. The search starts after the block's own heading line. Before 2026-12-14 it
+    started one character in, so '### ' looked like '## ' and every block became '#'."""
+    heads = list(NEW_RX.finditer(t))
+    news = []
+    for k, m in enumerate(heads):
+        end = heads[k + 1].start() if k + 1 < len(heads) else len(t)
+        body = t[m.start():end]
+        nl = body.find("\n")
+        rest = body[nl + 1:] if nl >= 0 else ""
+        stop = re.search(r"^(#{1,2} |-{3,}[ \t]*$|却下)", rest, re.M)
+        if nl >= 0 and stop:
+            body = body[:nl + 1 + stop.start()]
+        lines = body.strip().split("\n")
+        lines[0] = lines[0].replace("TASK-NEW", "TASK-%02d" % (nxt + k))
+        lines = [l for l in lines if not l.startswith("- 承認:")]
+        lines.insert(1, "- 承認: 未（PM 追加 %s）" % today())
+        news.append("\n".join(lines))
+    return news
+
+
 def pm():
     side = load_side()
     if side.get("pm"):
         t = receive(5).replace("\r\n", "\n")
-        heads = list(NEW_RX.finditer(t))
         nums = [int(x.group(2)[5:]) for x in TASK_RX.finditer(read(TASKS))]
-        nxt = max(nums or [0]) + 1
-        news = []
-        for k, m in enumerate(heads):
-            end = heads[k + 1].start() if k + 1 < len(heads) else len(t)
-            body = t[m.start():end]
-            stop = re.search(r"^(#{1,2} |却下)", body[1:], re.M)
-            body = (body[:stop.start() + 1] if stop else body).strip()
-            tid = "TASK-%02d" % (nxt + k)
-            lines = body.split("\n")
-            lines[0] = lines[0].replace("TASK-NEW", tid)
-            lines = [l for l in lines if not l.startswith("- 承認:")]
-            lines.insert(1, "- 承認: 未（PM 追加 %s）" % today())
-            news.append("\n".join(lines))
+        news = pm_blocks(t, max(nums or [0]) + 1)
+        cut = [n.split("\n")[0] for n in news if not PM_TITLE.match(n) or n.count("\n") < 2]
+        if cut:  # 2026-12-14: never write a block without a title and body into TASKS.md
+            print("[STOP] PM の返事を読み取れませんでした（%s）。TASKS.md は書いていません" % cut[0][:60])
+            return
         if not news:
             print("[STOP] `### - [ ] TASK-NEW: 題名` の形のタスクがありません（却下だけなら、改善案は done に移します）")
         for n in news:
@@ -982,6 +999,16 @@ def selftest():
     ts = all_tasks()
     if not ts:
         bad.append("no tasks")
+    # 2026-12-14: the real PM reply shape (rejections, '---', '## ' sections, two tasks)
+    pm_txt = ("前置き\n\n---\n\n## 却下した案\n\n- 却下: 案 - 理由\n\n---\n\n## タスク案（承認待ち）\n\n"
+              "### - [ ] TASK-NEW: 一つ目\n- 種類: code\n- 合格条件:\n  - C1: a\n\n"
+              "### - [ ] TASK-NEW: 二つ目\n- 種類: design\n- 承認: 済\n\n---\n\n## 終わりの節\n")
+    got = pm_blocks(pm_txt, 9)
+    if ([g.split("\n")[0] for g in got] != ["### - [ ] TASK-09: 一つ目", "### - [ ] TASK-10: 二つ目"]
+            or any(g.split("\n")[1] != "- 承認: 未（PM 追加 %s）" % today() for g in got)
+            or "  - C1: a" not in got[0] or "終わり" in got[1] or "- 承認: 済" in got[1]
+            or not all(PM_TITLE.match(g) for g in got)):
+        bad.append("pm_blocks: %r" % [g.split("\n")[0] for g in got])
     print("SELFTEST %s tasks=%d selectable=%s" % ("OK" if not bad else "NG: " + "; ".join(bad), len(ts),
                                                  ",".join(t["id"] for t in ts if selectable(t)) or "なし"))
 
