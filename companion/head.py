@@ -213,14 +213,23 @@ class Head:
 
     def _stay_set(self, level: str, reason: str) -> None:
         """TASK-21: the one place that changes the level, so every change writes exactly one
-        kind=stay log line with only the level word and the reason word (no path, no text)."""
+        kind=stay log line with only the level word and the reason word (no path, no text).
+        TASK-24: a failing stay log must not stop the gpu job or lose its result. The level
+        change in memory is already done before logging; a log error keeps only its type name."""
         if self._stay_cfg is None or self._stay_level == level:
             return
         self._stay_level, self._stay_reason = level, reason
         self._stay_count = 0  # every change starts the conversation count again
         if level == "process_warm":
             self._stay_last = self.clock()  # idle is measured from the moment the job ended
-        self.log_event("stay", level=level, reason=reason)
+        try:  # TASK-24: the stay log is a record only; its failure must not escape into _execute
+            self.log_event("stay", level=level, reason=reason)
+        except Exception as e:  # TASK-24: drop the message text, keep only the type name
+            self.log_failure = type(e).__name__  # TASK-24: memory copy, like TASK-12
+            try:  # TASK-24: leave the type name in the log for diagnosis (no message text)
+                self.log_event("log_failed", failed="stay", error=self.log_failure)
+            except Exception as log_e:  # TASK-24: the log is down; memory keeps the type name only
+                self.log_failure = type(log_e).__name__
 
     def _stay_touch(self) -> None:
         """TASK-21: a user message or approval reply moves the idle start, so the companion does
