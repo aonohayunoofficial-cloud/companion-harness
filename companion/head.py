@@ -87,6 +87,12 @@ def _args(raw) -> dict:
 SAFE_ERROR = re.compile(r"[A-Za-z_]{1,40}")
 
 
+def _is_number(v) -> bool:
+    """TASK-21: a stay value counts only when it is a real number (not bool, not text such as
+    an unmeasured placeholder), so the head never invents a number it was not given."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def _remove_own_part(path: str) -> bool:
     """R2c-3c-3: remove a .part file the head made itself. Not a link, not a folder."""
     try:
@@ -141,6 +147,12 @@ class Head:
         # before anything is opened or written. No setting = empty list (old configs).
         fdir = cfg.get("facilities_dir")
         self.facilities = load_facilities(_resolve(fdir)) if fdir else {}
+        # TASK-21 (BHV-068 / BHV-070): stay level lives in memory only; every start is home/start
+        self._stay_cfg = self._stay_settings()  # TASK-21: (idle_return_sec, turn_limit) or None
+        self._stay_level, self._stay_reason = "home", "start"  # TASK-21: never read from current.json
+        self._stay_last = None  # TASK-21: process_warm time or the last user operation after it
+        self._stay_count = 0  # TASK-21: user turns in a row that did not start a gpu_job
+        self._stay_ran = False  # TASK-21: a gpu_job really started during the current turn
         self.log = JsonlLog(p["logs_dir"], clock)
         self.current = CurrentState(p["state_dir"])
         self.approvals = Approvals(os.path.join(p["state_dir"], "approvals.json"),
@@ -182,6 +194,61 @@ class Head:
         so the log line and the event the user sees stay the same."""
         self.log_event("say", text=text, say_kind=kind, **extra)  # TASK-03: same fields in the log
         return self.event("say", text=text, kind=kind, **extra)  # TASK-03: and in the event
+
+    # ---- stay (TASK-21, DESIGN v0.17 追記)
+    def _stay_settings(self):
+        """TASK-21: stay is handled only when exactly one facility is installed and has numeric
+        idle_return_sec and turn_limit. Zero or several candidates mean home and nothing else,
+        because choosing between facilities is out of scope. No facility name is used."""
+        items = self.facilities.values() if isinstance(self.facilities, dict) else self.facilities
+        found = []
+        for f in items:
+            st = f.get("stay") if isinstance(f, dict) else None
+            if not isinstance(st, dict) or f.get("installed") is not True:
+                continue
+            idle, limit = st.get("idle_return_sec"), st.get("turn_limit")
+            if _is_number(idle) and _is_number(limit):
+                found.append((idle, limit))
+        return found[0] if len(found) == 1 else None
+
+    def _stay_set(self, level: str, reason: str) -> None:
+        """TASK-21: the one place that changes the level, so every change writes exactly one
+        kind=stay log line with only the level word and the reason word (no path, no text)."""
+        if self._stay_cfg is None or self._stay_level == level:
+            return
+        self._stay_level, self._stay_reason = level, reason
+        self._stay_count = 0  # every change starts the conversation count again
+        if level == "process_warm":
+            self._stay_last = self.clock()  # idle is measured from the moment the job ended
+        self.log_event("stay", level=level, reason=reason)
+
+    def _stay_touch(self) -> None:
+        """TASK-21: a user message or approval reply moves the idle start, so the companion does
+        not leave while the user is still acting."""
+        self._stay_last = self.clock()
+
+    def _stay_after_turn(self) -> None:
+        """TASK-21: after a user turn without a started gpu_job, count it and go home once
+        turn_limit such turns came in a row while process_warm."""
+        if self._stay_ran:
+            return
+        self._stay_count += 1
+        if self._stay_level == "process_warm" and self._stay_count >= self._stay_cfg[1]:
+            self._stay_set("home", "conversation")
+
+    def stay_fields(self) -> dict:
+        """TASK-21: the two words the body needs to place the character (level and last reason)."""
+        return {"stay": self._stay_level, "stay_reason": self._stay_reason}
+
+    def stay_tick(self) -> bool:
+        """TASK-21: idle check by self.clock in one place (same reason as StayManager: a 5 minute
+        wait must not become 10). True only when the level changed."""
+        if self._stay_level != "process_warm":
+            return False
+        if (self.clock() - self._stay_last).total_seconds() < self._stay_cfg[0]:
+            return False
+        self._stay_set("home", "idle")
+        return True
 
     def _gpu_report(self, error) -> dict:
         """TASK-03 (DESIGN v0.16 追記): one say kind=report for a failed gpu_job. Every field comes
@@ -244,7 +311,11 @@ class Head:
             self.log_event("queued", text=text)
             return out + [self.event("state", busy=True, queued=len(self.queue))]
         self.log_event("user_message", text=text)
-        return out + self._run_turn(text)
+        self._stay_touch()  # TASK-21: a user message is an operation for the idle check
+        self._stay_ran = False  # TASK-21: this turn has not started a gpu_job yet
+        out += self._run_turn(text)
+        self._stay_after_turn()  # TASK-21: conversation count after the turn; events unchanged
+        return out
 
     def _run_turn(self, user_text: str) -> list:
         profile = _read_text(os.path.join(self.memory_dir, "profile.md"))
@@ -357,10 +428,15 @@ class Head:
             return {"result": "error", "error": "state_save_failed"}, []
         res = None  # TASK-01: bound before try, so finally can always read it
         closed = True  # TASK-07: becomes False when the closing save fails
+        started = False  # TASK-21: True only when the gpu tool is really about to run
         try:
             if gpu and not self._release_llm():
                 res = {"result": "error", "error": "llm_unload_failed"}
             else:
+                if gpu:  # TASK-21: record saved and LLM released, so the job really starts here
+                    started = True
+                    self._stay_ran = True  # TASK-21: this turn called gpu_job, count starts again
+                    self._stay_set("model_warm", "gpu_job_start")
                 res = entry["run"](args)
         except Exception as e:  # a tool bug must not kill the head
             res = {"result": "error", "error": type(e).__name__}  # no message text (SPEC-GATE-006)
@@ -369,6 +445,8 @@ class Head:
                 # TASK-07: close returns a flag instead of raising, so the tool's result or
                 # its exception type is never replaced by the save failure
                 closed = self._heavy_job_close(isinstance(res, dict) and res.get("result") == "ok")
+            if started:  # TASK-21: ok, error and exception all end the job the same way
+                self._stay_set("process_warm", "gpu_job_end")
         if not isinstance(res, dict):
             res = {"result": "error", "error": "bad tool result"}
         res = dict(res)
@@ -709,6 +787,7 @@ class Head:
 
     def handle_approval(self, aid: str, approved: bool, name=None) -> list:
         out = []
+        self._stay_touch()  # TASK-21: an approval reply (yes or no) is an operation for the idle check
         for rec in self.approvals.expire():
             out += self._approval_closed(rec)
         extra = {"approval_id": aid}

@@ -112,8 +112,8 @@ class WSConn:
     def close(self, code: int) -> None:
         try:
             self.send_frame(0x8, struct.pack("!H", code))
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError):  # TASK-21: peer already gone; closing is best effort, no pass
+            return
 
 
 class Hub:
@@ -128,6 +128,7 @@ class Hub:
         self.clients_lock = threading.Lock()
         self._stop = threading.Event()
         self._ticker = None
+        self.log_failure = None  # TASK-21: type name of the last swallowed server error (no message text)
         head.emit = self.broadcast  # R2c-3c-2: background job events
         head.run_locked = lambda fn, *a: self.broadcast(self._call(fn, *a))
 
@@ -143,6 +144,13 @@ class Hub:
         entry = (getattr(self.head, "tools", None) or {}).get("comfy_search_models") or {}
         return entry.get("search")
 
+    def _stay(self) -> dict:
+        """TASK-21: stay and stay_reason for a state event. A head without stay_fields (old fake
+        heads in tests) gives nothing, so those state events stay exactly as before.
+        Call it under self.lock, because the head is not thread safe."""
+        fn = getattr(self.head, "stay_fields", None)
+        return fn() if fn is not None else {}
+
     def broadcast(self, events: list) -> None:
         with self.clients_lock:
             targets = list(self.clients)
@@ -155,7 +163,8 @@ class Hub:
     def initial(self, conn) -> None:
         with self.lock:
             evs = [self.head.event("state", model=self.head.model_name,
-                                   busy=self.head.busy, thinking=False)]
+                                   busy=self.head.busy, thinking=False,
+                                   **self._stay())]  # TASK-21: the body learns the level on connect
             evs += self.head.pending_events()
         for e in evs:
             conn.send_json(e)
@@ -167,8 +176,8 @@ class Hub:
             except Exception as e:  # a head bug must not kill the server
                 try:
                     self.head.log_event("head_error", error=repr(e))
-                except Exception:
-                    pass
+                except Exception as log_e:  # TASK-21: keep only the type name instead of pass
+                    self.log_failure = type(log_e).__name__
                 return [self.head.event("say", text="(head error) " + type(e).__name__, kind="error")]
 
     def on_text(self, text: str) -> None:
@@ -187,7 +196,9 @@ class Hub:
             self.broadcast([self.head.event("user_message", text=s),
                             self.head.event("state", thinking=True)])
             evs = self._call(self.head.handle_user_message, s)
-            self.broadcast(evs + [self.head.event("state", thinking=False)])
+            with self.lock:  # TASK-21: read the level under the same lock as the turn
+                stay = self._stay()
+            self.broadcast(evs + [self.head.event("state", thinking=False, **stay)])  # TASK-21: level at turn end
         elif t == "approval_response":
             name = msg.get("name")
             self.broadcast(self._call(self.head.handle_approval, str(msg.get("id", "")),
@@ -200,11 +211,15 @@ class Hub:
             self.broadcast([self.head.event("say", text="(unknown event type)", kind="error")])
 
     def tick(self) -> None:
-        """Push L1 timeouts even when nobody types (uses the head's own close helper)."""
+        """Push L1 timeouts even when nobody types (uses the head's own close helper).
+        TASK-21: also runs the head's idle check and sends one state event only when the level changed."""
         with self.lock:
             evs = []
             for rec in self.head.approvals.expire():
                 evs += self.head._approval_closed(rec)
+            tick = getattr(self.head, "stay_tick", None)  # TASK-21: old fake heads have no stay
+            if tick is not None and tick() is True:
+                evs.append(self.head.event("state", **self._stay()))  # TASK-21: only the two words
         if evs:
             self.broadcast(evs)
 
@@ -213,8 +228,8 @@ class Hub:
             while not self._stop.wait(interval_s):
                 try:
                     self.tick()
-                except Exception:
-                    pass
+                except Exception as e:  # TASK-21: keep ticking; keep only the type name instead of pass
+                    self.log_failure = type(e).__name__
         self._ticker = threading.Thread(target=loop, daemon=True)
         self._ticker.start()
 
@@ -231,7 +246,7 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, *args):
-        pass
+        """Quiet on purpose: request lines are not printed (TASK-21: docstring replaces pass)."""
 
     def _send(self, code: int, ctype: str, body: bytes, extra: dict | None = None) -> None:
         self.send_response(code)
@@ -352,8 +367,8 @@ def main():
     print("head ready: model=%s url=http://127.0.0.1:%d/" % (head.model_name, port), flush=True)
     try:
         srv.serve_forever()
-    except KeyboardInterrupt:
-        pass
+    except KeyboardInterrupt:  # TASK-21: Ctrl+C is the normal stop; cleanup runs in finally (no pass)
+        return
     finally:
         srv.hub.stop()
         srv.server_close()
