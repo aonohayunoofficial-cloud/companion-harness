@@ -121,7 +121,10 @@ class Hub:
     """Serializes all head calls (the head is not thread safe) and fans out events.
     TASK-26: events are put in one queue in the order the head state was decided (under
     self.lock) and sent from that queue outside self.lock, so a slow body never blocks the
-    head and an older stay can never reach the body after a newer one."""
+    head and an older stay can never reach the body after a newer one.
+    TASK-27: a broadcast goes only to the bodies registered when it was queued, and a body's
+    initial events drop it from broadcasts still waiting in the queue, so a new body gets its
+    initial state first and never an event decided before it connected."""
 
     def __init__(self, head, console_path: str):
         self.head = head
@@ -134,7 +137,8 @@ class Hub:
         self._ticker = None
         self.log_failure = None  # TASK-21: type name of the last swallowed server error (no message text)
         self._out_lock = threading.Lock()  # TASK-26: guards only the queue and the sender flag (held briefly)
-        self._outq = deque()  # TASK-26: (conn or None, events) in the order the state was decided
+        # TASK-27: (conn, targets, events); conn for one body, else targets = set fixed at queue time
+        self._outq = deque()
         self._sending = False  # TASK-26: True while one thread is sending the queue, so only one sends
         head.emit = self.broadcast  # R2c-3c-2: background job events
         head.run_locked = lambda fn, *a: self._call_send(fn, *a)  # TASK-26: order fixed in the same lock
@@ -161,11 +165,29 @@ class Hub:
     def _enqueue(self, events: list, conn=None) -> None:
         """TASK-26: fix the delivery order without sending. Call it inside the same self.lock
         section that decided the state, so the queue order is the commit order. conn=None means
-        every connected body; a conn means only that body (the first events on connect)."""
+        every connected body; a conn means only that body (the first events on connect).
+        TASK-27: for conn=None the target bodies are fixed here (queue time), not at send time,
+        so a body that connects later never gets this batch."""
         if not events:
             return
         with self._out_lock:
-            self._outq.append((conn, list(events)))
+            if conn is not None:
+                self._outq.append((conn, None, list(events)))
+                return
+            with self.clients_lock:  # TASK-27: lock order is always _out_lock -> clients_lock
+                targets = set(self.clients)  # TASK-27: only bodies registered when the event was decided
+            self._outq.append((None, targets, list(events)))
+
+    def _enqueue_initial(self, events: list, conn) -> None:
+        """TASK-27: queue a body's initial events and, in the same _out_lock section, drop that
+        body from every broadcast still waiting in the queue. Those broadcasts were decided before
+        its initial state, which already reflects them, so the body's first event is the initial
+        state and later broadcasts follow in commit order."""
+        with self._out_lock:
+            for _, targets, _ in self._outq:
+                if targets is not None:
+                    targets.discard(conn)  # TASK-27: no pre-initial broadcast for this body
+            self._outq.append((conn, None, list(events)))  # TASK-27: initial keeps its commit position
 
     def _drain(self) -> None:
         """TASK-26: send the queue in order. Only one thread sends at a time; a thread that finds
@@ -181,24 +203,29 @@ class Hub:
                 if not self._outq:
                     self._sending = False
                     return
-                conn, events = self._outq.popleft()
+                conn, targets, events = self._outq.popleft()  # TASK-27: targets fixed at queue time
+                if targets is not None:
+                    targets = list(targets)  # TASK-27: copy under the lock; initial may edit queued sets
             try:
-                self._deliver(conn, events)
+                self._deliver(conn, targets, events)
             except BaseException:  # TASK-26: free the sender role so later calls send the rest, then re-raise
                 with self._out_lock:
                     self._sending = False
                 raise
 
-    def _deliver(self, conn, events: list) -> None:
-        """TASK-26: the old sending rules, unchanged. One body: send all (as initial did).
-        All bodies: a body that fails a send is removed and gets nothing more of this batch."""
+    def _deliver(self, conn, targets, events: list) -> None:
+        """TASK-26: the old sending rules. One body: send all (as initial did).
+        All bodies: a body that fails a send is removed and gets nothing more of this batch.
+        TASK-27: all bodies means the targets fixed at queue time that are still connected."""
         if conn is not None:
             for e in events:
                 conn.send_json(e)
             return
-        with self.clients_lock:
-            targets = list(self.clients)
         for c in targets:
+            with self.clients_lock:
+                connected = c in self.clients  # TASK-27: a body removed since queueing gets nothing
+            if not connected:
+                continue
             for e in events:
                 if not c.send_json(e):
                     self.remove(c)
@@ -216,7 +243,7 @@ class Hub:
                                    busy=self.head.busy, thinking=False,
                                    **self._stay())]  # TASK-21: the body learns the level on connect
             evs += self.head.pending_events()
-            self._enqueue(evs, conn)  # TASK-26: the connect stay keeps its place among later stays
+            self._enqueue_initial(evs, conn)  # TASK-27: initial first; earlier broadcasts skip this body
         self._drain()  # TASK-26: send outside self.lock
 
     def _run(self, fn, *args) -> list:
