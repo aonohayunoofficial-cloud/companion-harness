@@ -175,7 +175,9 @@ class Hub:
                 return fn(*args)
             except Exception as e:  # a head bug must not kill the server
                 try:
-                    self.head.log_event("head_error", error=repr(e))
+                    # TASK-22: log only the exception type name; repr(e) put the message text
+                    # (secrets, private paths) into the JSONL log
+                    self.head.log_event("head_error", error=type(e).__name__)
                 except Exception as log_e:  # TASK-21: keep only the type name instead of pass
                     self.log_failure = type(log_e).__name__
                 return [self.head.event("say", text="(head error) " + type(e).__name__, kind="error")]
