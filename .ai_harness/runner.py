@@ -86,12 +86,17 @@ RANK_RULES = """## 線引き（2026-12-15。機械が確かめる）
 - 案ごとに「- 困ること:」（使う人か開発で何が困るか）と「- 起きる道筋:」（どの入力・状態で起きるか。テストで再現できる形）を書く。道筋が分からない疑いは「- 起きる道筋: 不明」と書く（タスクにはならず、人が見る後回しの一覧に入る）。
 - 完了したタスクの改善のさらに改善（例: TASK-01→07→12→14）は、重大か大のときだけ出す。
 - 種類がテストの案（テストの抜け・甘さ）は、今のコードの不具合が起きる道筋で示せない限り、中までにする。[2] で毎回表示している「直す前でも通るテスト」は案にしない（2026-12-15）。
+- 大を付けてよいのは、本物の入口（WebSocket の受信 `_ws`、`Hub.on_text`、`Hub.tick`、承認応答、ツールの実行）から起きる道筋を書けて、使う人に見える誤動作が続くときだけ。部品の関数を順に呼んだ間に割り込むだけの道筋や、画面に1行余分に出てすぐ次の通知で正しくなるだけのものは、中までにする（2026-12-15、TASK-28）。
+- 同じファイルへの改善が3タスク続いたら（例: TASK-22〜27 の server.py の Hub）、そのファイルの案は重大のときだけ出す（2026-12-15）。
 - 改善案がなければ「改善案なし」とだけ書いてよい。無理に出さない。"""
 PM_RULES = """## PM の線引き（2026-12-15。機械が確かめる）
 - タスク案ごとに「- 重大度:」「- 困ること:」「- 起きる道筋:」を書く（もとの案から引き継ぐ）。
 - 重大と大は件数の上限なし。中と小は1回で合わせて2件まで。3件目からはタスクにせず「後回し: 題名 - 理由」の行にする（機械が quality/backlog.txt にためる。R2d の区切りで人が見る）。
 - 起きる道筋が「不明」の案はタスクにせず「後回し: 題名 - 道筋が不明」にする。
 - 種類がテストのもとの案は、今のコードの不具合を起きる道筋で示していない限り、品質管理が大と書いていても中として扱う（2026-12-15）。
+- 品質管理が大と書いていても、本物の入口（`_ws`、`Hub.on_text`、`Hub.tick`、承認応答、ツールの実行）からの道筋がなく、部品の関数を順に呼んだ間の割り込みだけなら、中として扱う（2026-12-15、TASK-28。人が [V] で確かめる）。
+- 直近に完了した3タスクと同じ対象ファイルのタスク案は、重大でなければ「後回し: 題名 - 同じファイルが続いている」にする（2026-12-15）。
+- code のタスクの合格条件は、既存のテストが前提にしている呼び方（例: TASK-22 のテストは add だけで on_text を送る）とぶつからないか考えて書く。ぶつかりそうなら目的・仕様に「既存テストとの両立を人が確認」と書く（2026-12-15、TASK-28）。
 - 重大と大が合わせて5件以上になったら、ランクが高すぎないか見直してから出す（機械も注意を出す）。"""
 
 
@@ -245,9 +250,12 @@ def all_tasks():
     return out
 
 
+HOLD_RX = re.compile(r"^- 保留[（(]", re.M)  # 2026-12-15 (TASK-28): a task with a 保留 line is not picked
+
+
 def selectable(t):
     ids = [c[0] for c in t["crit"]]
-    return (not t["done"] and t["kind"] == "code" and not t["pending"] and t["files"]
+    return (not t["done"] and t["kind"] == "code" and not t["pending"] and not HOLD_RX.search(t["block"]) and t["files"]
             and ids and len(ids) == len(set(ids)))
 
 
@@ -261,6 +269,8 @@ def pick():
             label = "%s [完了] %s" % (t["id"], t["title"])
         elif t["pending"]:
             label = "%s [承認待ち・[V] で承認] %s" % (t["id"], t["title"])
+        elif HOLD_RX.search(t["block"]):
+            label = "%s [保留・人が見直す] %s" % (t["id"], t["title"])
         elif t["kind"] != "code":
             label = "%s [%s・人が進める] %s" % (t["id"], t["kind"], t["title"])
         elif not ok:
@@ -1204,6 +1214,13 @@ def selftest():
     if (not approve_note("- 目的・仕様:\n  - 直す前でもテストが通ってしまう\n")
             or approve_note("- 種類: code\n- 合格条件:\n  - C1: a\n")):
         bad.append("approve_note")
+    # 2026-12-15 (TASK-28): a task with a 保留 line is never picked; the word inside a condition is fine
+    h0 = {"done": False, "kind": "code", "pending": False, "files": ["companion/a.py"],
+          "crit": [("C1", "a")], "block": "### - [ ] TASK-99: t\n- 種類: code\n"}
+    h1 = dict(h0, block="### - [ ] TASK-99: t\n- 保留（2026-12-15）: x\n- 種類: code\n")
+    h2 = dict(h0, block="### - [ ] TASK-99: t\n- 合格条件:\n  - C1: 保留の語があっても選べる\n")
+    if not selectable(h0) or selectable(h1) or not selectable(h2):
+        bad.append("hold")
     # 2026-12-15: the PM line drawn (rank, harm, way; 中/小 at most 2; 重大/大 never capped)
     def pmb(i, rank, way="current.json の保存を1回失敗させる"):
         return "### - [ ] TASK-%02d: t%d\n- 承認: 未\n- 重大度: %s\n- 困ること: x\n- 起きる道筋: %s\n" % (i, i, rank, way)
