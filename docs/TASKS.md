@@ -4,6 +4,7 @@
 - プロジェクト: デスクトップAIコンパニオンの「頭」（A:\workspace\companion\、Python 3.15、Windows）。正の記録は docs\STATUS.md と docs\specs\SPEC-AGENT-002_v2.3。
 - テスト: unittest（pytest は使わない）。`python -m unittest discover -s companion\tests -p "test_*.py"`。今の基準 374 本 OK（2026-12-15、TASK-19 のあと）。
 - テストの約束: 新しいテストは直す前のコードで落ちること。既存のテストは書き換えない。書き込みは tests\ の下の一時フォルダー（tempfile.mkdtemp(dir=HERE)）だけ。ネットワーク、本物の Ollama・ComfyUI は使わない（MockLLM、偽の接続を使う）。skip は使わない。
+- テストの準備（2026-12-15、TASK-21）: 一時フォルダーに置く設定やファイルは、既存の読み込みの決まりに合わせる。例: 施設の yaml はファイル名と中の id を同じにする（違うと facilities.py が FacilityError を出し、頭は起動の時点で止まる。R2e-6 の止め方で、正しい動き）。
 - 安全の約束（壊さない）: 門（gate.py と paths.yaml）を通らない書き込みをしない。外部の文章とエラーの本文を LLM に渡さない（理由の語だけ、SPEC-GATE-006）。L1 は承認カードを通す。施設名をコードに書かない。null の値を作らない（実測前の数を作らない）。
 - 触らない: harness\（R3 まで）、prompts\system.md（R3 の比較まで）、config\paths.yaml（タスクに書かれたときだけ）。
 - コードの書き方: docstring とコメントに「意図」（なぜそうするか）を書く。例外の本文は捨て、型の名前だけを使う。
@@ -125,6 +126,8 @@
   - server.py: 接続したときとターンの終わりに送る state イベントに stay_fields() の中身を足す。Hub.tick() で stay_tick() が True のときだけ、stay_fields() の中身を持つ state イベントを1つ送る。頭にこの2つがないとき（偽の頭を使うテストなど）は今のまま動く（getattr で確かめる）。
   - 新しいイベントの種類は足さない。頭のターンが返すイベントの並びは変えない（既存テストが並びを固定で確かめているため。test_r2e8 174 行目、test_tools_comfy 211 行目）。
   - テストの作り方: 施設は companion/facilities/ にある installed: true の yaml を一時フォルダーに写し、stay の値だけ書き換えて cfg の facilities_dir に渡す。gpu_job ツールは、gpu_job の印を付けた偽のツールを tools に渡す（手本テストの形）。時間は差し替えた時計を進めて stay_tick() を直接呼ぶ。server は Hub を作り、tick() を直接呼んで送られたイベントを見る。
+  - 施設を2つにするテストの注（2026-12-15、1回目のやり直し）: 2つ目の施設は、ファイル名と中の id を同じにする（例: second_workshop.yaml なら id: second_workshop）。1回目はテストが id を workshop のまま置き、頭が起動の時点で止まって、R2e-6 の止め方を守ったままでは通せなかった。R2e-6 の止め方と facilities.py は変えない。
+  - server.py にもとからある `except ...: pass`（WSConn.close、Hub._call の中のログの失敗、start_ticker のループ）は、全文を出すとハーネスの検査に掛かるので、pass を使わない形に直してよい（例外の本文は残さず、残すなら型の名前だけ。頭を落とさない今の動きは変えない）。
   - 範囲外: 生成中の model_warm を体に届けること（今はターンの終わりにまとめて送る。実況 BHV-071 と一緒に R4 以降）、ComfyUI のプロセスの起動と終了、free_model_api（TASK-05）、連続生成（BHV-069）、条件に合う施設が2つ以上ある場合の選び方。監査はこれらを否の理由にせず「次のタスク:」に書く。
   - 意図（2026-12-15）: 体（R6）がキャラの居場所を決めるための状態を、頭が1か所で持つ。時間の判定を1か所に集めるのは StayManager（harness\ui\batch_runner.py）と同じ理由（「5分のはずが10分残る」を防ぐ）。state イベントの項目にしたのは、ターンが返すイベントの並びを確かめる既存テストとぶつけないため。
 - 対象ファイル:
