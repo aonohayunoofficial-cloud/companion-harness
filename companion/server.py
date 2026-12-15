@@ -13,6 +13,7 @@ import json
 import os
 import struct
 import threading
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -117,7 +118,10 @@ class WSConn:
 
 
 class Hub:
-    """Serializes all head calls (the head is not thread safe) and fans out events."""
+    """Serializes all head calls (the head is not thread safe) and fans out events.
+    TASK-26: events are put in one queue in the order the head state was decided (under
+    self.lock) and sent from that queue outside self.lock, so a slow body never blocks the
+    head and an older stay can never reach the body after a newer one."""
 
     def __init__(self, head, console_path: str):
         self.head = head
@@ -129,8 +133,11 @@ class Hub:
         self._stop = threading.Event()
         self._ticker = None
         self.log_failure = None  # TASK-21: type name of the last swallowed server error (no message text)
+        self._out_lock = threading.Lock()  # TASK-26: guards only the queue and the sender flag (held briefly)
+        self._outq = deque()  # TASK-26: (conn or None, events) in the order the state was decided
+        self._sending = False  # TASK-26: True while one thread is sending the queue, so only one sends
         head.emit = self.broadcast  # R2c-3c-2: background job events
-        head.run_locked = lambda fn, *a: self.broadcast(self._call(fn, *a))
+        head.run_locked = lambda fn, *a: self._call_send(fn, *a)  # TASK-26: order fixed in the same lock
 
     def add(self, c) -> None:
         with self.clients_lock:
@@ -151,7 +158,44 @@ class Hub:
         fn = getattr(self.head, "stay_fields", None)
         return fn() if fn is not None else {}
 
-    def broadcast(self, events: list) -> None:
+    def _enqueue(self, events: list, conn=None) -> None:
+        """TASK-26: fix the delivery order without sending. Call it inside the same self.lock
+        section that decided the state, so the queue order is the commit order. conn=None means
+        every connected body; a conn means only that body (the first events on connect)."""
+        if not events:
+            return
+        with self._out_lock:
+            self._outq.append((conn, list(events)))
+
+    def _drain(self) -> None:
+        """TASK-26: send the queue in order. Only one thread sends at a time; a thread that finds
+        another sender just returns, and the sender also sends what was added meanwhile. Never
+        call it while holding self.lock, so a slow body cannot block the head (no deadlock:
+        this path never takes self.lock)."""
+        with self._out_lock:
+            if self._sending:
+                return
+            self._sending = True
+        while True:
+            with self._out_lock:
+                if not self._outq:
+                    self._sending = False
+                    return
+                conn, events = self._outq.popleft()
+            try:
+                self._deliver(conn, events)
+            except BaseException:  # TASK-26: free the sender role so later calls send the rest, then re-raise
+                with self._out_lock:
+                    self._sending = False
+                raise
+
+    def _deliver(self, conn, events: list) -> None:
+        """TASK-26: the old sending rules, unchanged. One body: send all (as initial did).
+        All bodies: a body that fails a send is removed and gets nothing more of this batch."""
+        if conn is not None:
+            for e in events:
+                conn.send_json(e)
+            return
         with self.clients_lock:
             targets = list(self.clients)
         for c in targets:
@@ -160,14 +204,20 @@ class Hub:
                     self.remove(c)
                     break
 
+    def broadcast(self, events: list) -> None:
+        """TASK-26: for events not tied to a state decided under self.lock (background progress,
+        bad input). They join the same queue, so they never overtake earlier events."""
+        self._enqueue(events)
+        self._drain()
+
     def initial(self, conn) -> None:
         with self.lock:
             evs = [self.head.event("state", model=self.head.model_name,
                                    busy=self.head.busy, thinking=False,
                                    **self._stay())]  # TASK-21: the body learns the level on connect
             evs += self.head.pending_events()
-        for e in evs:
-            conn.send_json(e)
+            self._enqueue(evs, conn)  # TASK-26: the connect stay keeps its place among later stays
+        self._drain()  # TASK-26: send outside self.lock
 
     def _run(self, fn, *args) -> list:
         """TASK-23: body of _call without taking the lock, so a caller that already holds
@@ -188,6 +238,13 @@ class Hub:
         with self.lock:
             return self._run(fn, *args)  # TASK-23: same handling as before, now shared with the approval path
 
+    def _call_send(self, fn, *args) -> None:
+        """TASK-26: run a head call and fix the order of its events in the same self.lock
+        section, then send outside the lock (approval close events keep the commit order)."""
+        with self.lock:
+            self._enqueue(self._run(fn, *args))
+        self._drain()
+
     def on_text(self, text: str) -> None:
         try:
             msg = json.loads(text)
@@ -203,10 +260,11 @@ class Hub:
                 return
             self.broadcast([self.head.event("user_message", text=s),
                             self.head.event("state", thinking=True)])
-            evs = self._call(self.head.handle_user_message, s)
-            with self.lock:  # TASK-21: read the level under the same lock as the turn
-                stay = self._stay()
-            self.broadcast(evs + [self.head.event("state", thinking=False, **stay)])  # TASK-21: level at turn end
+            with self.lock:  # TASK-26: the turn, its level and its order are decided in one lock
+                evs = self._run(self.head.handle_user_message, s)
+                stay = self._stay()  # TASK-21: read the level under the same lock as the turn
+                self._enqueue(list(evs) + [self.head.event("state", thinking=False, **stay)])  # TASK-21/26
+            self._drain()  # TASK-26: send outside self.lock
         elif t == "approval_response":
             name = msg.get("name")
             with self.lock:  # TASK-23: read stay before and after in the same lock as the approval itself
@@ -216,11 +274,12 @@ class Hub:
                 after = self._stay()  # TASK-23: level at the end of the approval (e.g. after a GPU job)
                 if after != before:  # TASK-23: a deny (no change) sends no extra stay event
                     evs = list(evs) + [self.head.event("state", **after)]  # TASK-23: after approval_closed
-            self.broadcast(evs)
+                self._enqueue(evs)  # TASK-26: delivery order = commit order, fixed inside the lock
+            self._drain()  # TASK-26: send outside self.lock, so a slow body never blocks the next approval
         elif t == "approval_extend":
-            self.broadcast(self._call(self.head.handle_approval_extend, str(msg.get("id", ""))))
+            self._call_send(self.head.handle_approval_extend, str(msg.get("id", "")))  # TASK-26
         elif t == "download_cancel":
-            self.broadcast(self._call(self.head.cancel_background))
+            self._call_send(self.head.cancel_background)  # TASK-26
         else:
             self.broadcast([self.head.event("say", text="(unknown event type)", kind="error")])
 
@@ -234,8 +293,8 @@ class Hub:
             tick = getattr(self.head, "stay_tick", None)  # TASK-21: old fake heads have no stay
             if tick is not None and tick() is True:
                 evs.append(self.head.event("state", **self._stay()))  # TASK-21: only the two words
-        if evs:
-            self.broadcast(evs)
+            self._enqueue(evs)  # TASK-26: an idle return keeps its place after earlier stays
+        self._drain()  # TASK-26: send outside self.lock (nothing to send when the queue is empty)
 
     def start_ticker(self, interval_s: float) -> None:
         def loop():
