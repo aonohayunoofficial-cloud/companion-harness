@@ -169,18 +169,24 @@ class Hub:
         for e in evs:
             conn.send_json(e)
 
+    def _run(self, fn, *args) -> list:
+        """TASK-23: body of _call without taking the lock, so a caller that already holds
+        self.lock (approval with stay before/after) can run the head call in the same lock.
+        The caller must hold self.lock, because the head is not thread safe."""
+        try:
+            return fn(*args)
+        except Exception as e:  # a head bug must not kill the server
+            try:
+                # TASK-22: log only the exception type name; repr(e) put the message text
+                # (secrets, private paths) into the JSONL log
+                self.head.log_event("head_error", error=type(e).__name__)
+            except Exception as log_e:  # TASK-21: keep only the type name instead of pass
+                self.log_failure = type(log_e).__name__
+            return [self.head.event("say", text="(head error) " + type(e).__name__, kind="error")]
+
     def _call(self, fn, *args) -> list:
         with self.lock:
-            try:
-                return fn(*args)
-            except Exception as e:  # a head bug must not kill the server
-                try:
-                    # TASK-22: log only the exception type name; repr(e) put the message text
-                    # (secrets, private paths) into the JSONL log
-                    self.head.log_event("head_error", error=type(e).__name__)
-                except Exception as log_e:  # TASK-21: keep only the type name instead of pass
-                    self.log_failure = type(log_e).__name__
-                return [self.head.event("say", text="(head error) " + type(e).__name__, kind="error")]
+            return self._run(fn, *args)  # TASK-23: same handling as before, now shared with the approval path
 
     def on_text(self, text: str) -> None:
         try:
@@ -203,8 +209,14 @@ class Hub:
             self.broadcast(evs + [self.head.event("state", thinking=False, **stay)])  # TASK-21: level at turn end
         elif t == "approval_response":
             name = msg.get("name")
-            self.broadcast(self._call(self.head.handle_approval, str(msg.get("id", "")),
-                                      msg.get("approved") is True, name if isinstance(name, str) else None))
+            with self.lock:  # TASK-23: read stay before and after in the same lock as the approval itself
+                before = self._stay()  # TASK-23: level before the approved job (to send only real changes)
+                evs = self._run(self.head.handle_approval, str(msg.get("id", "")),
+                                msg.get("approved") is True, name if isinstance(name, str) else None)
+                after = self._stay()  # TASK-23: level at the end of the approval (e.g. after a GPU job)
+                if after != before:  # TASK-23: a deny (no change) sends no extra stay event
+                    evs = list(evs) + [self.head.event("state", **after)]  # TASK-23: after approval_closed
+            self.broadcast(evs)
         elif t == "approval_extend":
             self.broadcast(self._call(self.head.handle_approval_extend, str(msg.get("id", ""))))
         elif t == "download_cancel":
