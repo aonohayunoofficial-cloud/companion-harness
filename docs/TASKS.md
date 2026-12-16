@@ -149,6 +149,7 @@
 
 ### - [x] TASK-05: VRAM を実測する（完了 2026-12-16）
 - 結果（2026-12-16）: STATUS「2026-12-16 VRAM の実測（TASK-05）」に数値と測り方を書いた。/free を送らないと ComfyUI は生成のあと約 7.0GB を持ったまま、/free を送ると1秒で約 0.4GB まで手放した。stay.free_model_api は null のままにした。今の companion のコードは free_model_api を読まず（comfy_client が生成のたびに /free を呼ぶ）、書いても動きが変わらないため。読む所（連続生成 BHV-069 など）を作るときに "/free" を書き、実物の施設で null を確かめている既存テスト test_facilities.py 127 行目も、そのとき人の承認で直す。 E（VRoid Studio と同時）は、3D・2D のソフトがまだ何も入っていないので測っていない。VRoid Studio を AgentUser に入れてから、同じ記録スクリプトで測る（TASK-17）。
+- 結果 E（2026-12-17）: VRoid Studio を開いたまま測った（STATUS「2026-12-17 VRAM の実測 E」）。VRoid Studio（モデル1体を開いた状態）は約 0.3GB。生成は約 10 秒でピークの全体 10,226 MiB、LLM も全部 VRAM に載って全体 23,360 / 24,564 MiB（残り約 1.2GB）。記録スクリプトは作り直して scripts\r2d_vram_E.ps1 に置いた。
 - 種類: manual
 - 目的・仕様:
   - 生成の前後と /free のあとの GPU メモリを、LLM の分と ComfyUI の分に分けて測る（STATUS 256 行目の残り）。
