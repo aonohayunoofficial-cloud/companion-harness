@@ -344,7 +344,8 @@ class Head:
             try:
                 msg = self.llm.chat(base + rounds, specs)
             except Exception as e:  # network or model error must not kill the head
-                self.log_event("llm_error", model=self.model_name, error=repr(e))
+                # TASK-30: log only the type name; repr(e) can carry URLs or library text (same as TASK-22)
+                self.log_event("llm_error", model=self.model_name, error=type(e).__name__)
                 events.append(self.say(text="(LLM error) " + type(e).__name__, kind="error"))
                 break
             self.log_event("llm", model=self.model_name, latency_s=round(time.monotonic() - t0, 2),

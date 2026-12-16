@@ -534,7 +534,7 @@
   - C4: 偽の接続で ComfyUI が status 500 を返したとき、報告は error=comfy_status_500・stage=comfy_sent で external_error にならず、text と next は「ComfyUI で描けませんでした」「もう一度試す」。LLM へのツール結果の error は comfy_status_500 のまま。
   - C5: 見張りのテストで集めた語のどれでも、報告がフォールバックの文にならず、stage が unknown にならない。
 
-### - [ ] TASK-30: LLM の呼び出しの失敗のログに例外の本文を残さず、型の名前だけにする
+### - [x] TASK-30: LLM の呼び出しの失敗のログに例外の本文を残さず、型の名前だけにする（完了 2026-12-16）
 - 承認: 済 2026-12-16
 - 種類: code
 - 優先度: 中
