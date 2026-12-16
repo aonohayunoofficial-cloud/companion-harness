@@ -1,6 +1,6 @@
 # DESIGN — デスクトップAIコンパニオン 設計の地図
 
-- 版：v0.18（2026-12-16）
+- 版：v0.19（2026-12-16）
 - 位置づけ：ARCH-001 の代わり。各文書の役割、構成の判断、仕様と実機のずれの裁定、進め方をまとめる。
 - 原則：詳細は各 SPEC に書く。DESIGN は書き写さず、参照だけする。食い違いがあれば、この文書の §5 の裁定を正とする。
 
@@ -10,7 +10,7 @@
 
 | 文書 | 場所 | 役割 | 状態 |
 |---|---|---|---|
-| DESIGN.md | docs\ | 地図・裁定（この文書） | v0.18 |
+| DESIGN.md | docs\ | 地図・裁定（この文書） | v0.19 |
 | STATUS.md | docs\ | 今どこまで進んだか（短く） | R1 で作成。段階ごとに更新 |
 | SPEC-BASE-001 | docs\specs\ | 基盤（ドライブ・権限・置き場所・容量） | v1.0。§5 のずれを反映して v1.1 にする |
 | SPEC-AGENT-002 | docs\specs\ | 頭（会話ループ・ツール・門・ジョブ） | v2.3（門の節を実装に合わせた、`<now>`）。v1.0・v2.0・v2.1・v2.2 は archive\ |
@@ -150,6 +150,7 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 | v0.16 | 2026-12-15 | 末尾に「v0.16 追記」（失敗の3点報告の形と段階の語、TASK-02）を足した。ゴールを書いた |
 | v0.17 | 2026-12-15 | 末尾に「v0.17 追記」（滞在の3レベル、TASK-04）を足した |
 | v0.18 | 2026-12-16 | 末尾に「v0.18 追記」（R2d の区切りの見直し。TASK-08・10・11・13・16 の決め）を足した |
+| v0.19 | 2026-12-16 | 末尾に「v0.19 追記」（VRAM の実測と free_model_api、TASK-05）を足した |
 
 ## v0.6 追記（2026-12-10）R2c-3c-6 隔離フォルダーの片付け
 - 隔離フォルダー（B:\quarantine）の削除は L1。消せるのは頭が自分で作った名前（civitai_<版番号>.safetensors）だけで、current.json で installed になり、checkpoints に同じ大きさのコピーがあるときだけ（comfy_clean_quarantine、LLM の引数なし）。
@@ -189,3 +190,10 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 - 保存失敗のログ（TASK-16）: kind は save_failed、項目は file（current.json か failures.json）と error（例外の型名）だけ（TASK-14 の形を正式にする）。旧形式（kind heavy_job と result save_failed）を読む所は、companion と docs（tests を除く）になかった（r2d_break_dump2・3）。起動時の復旧の行（kind heavy_job、result interrupted）は別の行で、そのまま。
 - 語の重なり: save_failed は2つの意味で使っている。ログの種類（頭の状態ファイルの保存の失敗）と、comfy_generate の理由の語（画像の保存の失敗。段階は image_received）。動きは別々なので名前は変えない。
 - 閉じたほかのタスク: TASK-25（TASK-26 の順番つき送信キューで解決）。TASK-15 は却下。TASK-20 は TASK-18 にまとめた（理由の語の表と出所の制限は TASK-18 で決める）。TASK-28 は保留のまま（再開するなら Hub.connect(conn) で登録と初期通知を同じロックの中で行い、_ws はそれを使う）。
+
+## v0.19 追記（2026-12-16）VRAM の実測と free_model_api（TASK-05）
+- 実測（STATUS 2026-12-16）: /free を送らないと、生成のあと ComfyUI は約 7.0GB を持ったまま（30 秒変わらない）。/free を送ると1秒で約 0.4GB まで手放す。
+- free_model_api: stay.free_model_api は null のままにした。今の companion のコードは free_model_api を読まず（comfy_client が生成のたびに /free を呼ぶ）、書いても動きが変わらないため。読む所（連続生成 BHV-069 など）を作るときに "/free" を書き、実物の施設で null を確かめている既存テスト test_facilities.py 127 行目も、そのとき人の承認で直す。
+- LLM を載せたまま生成すると、全体が 23.8GB / 24.6GB まで上がり、ComfyUI はモデルを載せきれなかった。生成の前に LLM を降ろす今の作り（SPEC-VRAM-001）を続ける。
+- 頭からの1枚の生成では、ComfyUI のピークは約 9.9GB、LLM（glm-4.7-flash）は約 18.9GB。2つを同時には載せない。
+- E（VRoid Studio と同時）はまだ測っていない（3D・2D のソフトが未導入）。VRoid Studio を AgentUser に入れてから測る（TASK-17）。

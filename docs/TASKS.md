@@ -146,7 +146,8 @@
   - C5: 施設がない（facilities_dir なし）か条件に合う施設が1つでないとき、gpu_job が始まらなかったとき（state_save_failed、llm_unload_failed）、門・L1 で止まったときは、レベルは変わらず kind=stay の行も増えない。頭のターンが返すイベントの並び（type と kind）は直す前と同じ。
   - C6: レベルは current.json に書かない（新しく作った頭は home、stay_reason=start）。kind=stay のログ行と state イベントに入るのはレベルと理由の語だけ（例外の本文・パス・施設名を入れない）。
 
-### - [ ] TASK-05: VRAM を実測する
+### - [x] TASK-05: VRAM を実測する（完了 2026-12-16）
+- 結果（2026-12-16）: STATUS「2026-12-16 VRAM の実測（TASK-05）」に数値と測り方を書いた。/free を送らないと ComfyUI は生成のあと約 7.0GB を持ったまま、/free を送ると1秒で約 0.4GB まで手放した。stay.free_model_api は null のままにした。今の companion のコードは free_model_api を読まず（comfy_client が生成のたびに /free を呼ぶ）、書いても動きが変わらないため。読む所（連続生成 BHV-069 など）を作るときに "/free" を書き、実物の施設で null を確かめている既存テスト test_facilities.py 127 行目も、そのとき人の承認で直す。 E（VRoid Studio と同時）は、3D・2D のソフトがまだ何も入っていないので測っていない。VRoid Studio を AgentUser に入れてから、同じ記録スクリプトで測る（TASK-17）。
 - 種類: manual
 - 目的・仕様:
   - 生成の前後と /free のあとの GPU メモリを、LLM の分と ComfyUI の分に分けて測る（STATUS 256 行目の残り）。
@@ -155,6 +156,7 @@
   - 数値と測り方が STATUS に書かれる。
 
 ### - [ ] TASK-06: 帰還の演出と初回の返事の遅さの調整を決める
+- 実測（2026-12-16、TASK-05）: LLM が載っていない状態からの最初の返事は 17.8 秒（ログの latency_s）。VRAM は送ってから約3秒で 20.8GB まで上がり、/api/ps にモデルが出たのは送ってから約14秒後。どこで時間がかかっているかは未確認。生成のあとの、LLM の読み込み直しを含む返事は 5.48 秒。
 - 種類: design
 - 目的・仕様:
   - BHV-061 の帰還は 4.3 秒の前提だが、LLM を降ろしたあとの最初の返事は最大約 14 秒かかる（SPEC §15.2）。どちらに合わせるか決める。
@@ -162,6 +164,7 @@
   - 決めたことが SPEC の次の版の材料として STATUS に書かれる。
 
 ### - [ ] TASK-17: 4面図（キャラの turnaround）を作れるようにする方法を決める
+- 前提（2026-12-16）: 3D・2D のソフト（VRoid Studio、Blender、画像編集など）はまだ何も入っていない。VRoid Studio は AgentUser に入れる（置き場所は A:\ の下にし、paths.yaml に行を足す。Blender の 12-08 の決めと同じ）。入れる手順（置き場所、門の表の行、導入は L2 で手順を確かめながら行う、インストーラーが C:\ にしか入らないなら D1 の既知の例外にするか）もこのタスクで決める。入れたら TASK-05 の E（VRoid Studio と同時の VRAM）を同じ記録スクリプトで測る。
 - 種類: design
 - 目的・仕様:
   - 2026-12-14 の実機で、VRM の素材の4面図を頼むと4回別々に生成され、毎回違う絵になった。確かめたこと: comfy_generate は1回1枚でシードが毎回ランダム（tools_comfy.py 270 行目 secrets.randbelow）、画像は 832×1216 の縦長、ネガティブプロンプトが空、turnaround のタグがない、シャチが dolphin と訳された（orca が正しい）。

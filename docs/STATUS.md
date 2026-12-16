@@ -1,19 +1,21 @@
 # STATUS - デスクトップAIコンパニオン
 
 - 最終更新: 2026-12-16
-- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c・R2e 済み。R2d で作るもの（heavy_job の記録、失敗の3点報告、滞在の3レベル）は済み、区切りの見直しも済み（2026-12-16 に TASK-08・TASK-10・TASK-11・TASK-13・TASK-16・TASK-25 を閉じ、TASK-15 は却下、TASK-20 は TASK-18 にまとめ、TASK-28 は保留）。ハーネスで選べる code タスクはない。残りは人が進める TASK-05（VRAM の実測）→ TASK-17（4面図）→ TASK-06（帰還の演出）と、理由の語の TASK-18（R2 のうちに）。進め方は 5AI ハーネス v2（docs\TASKS.md、ai_harness.bat）
+- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c・R2e 済み。R2d で作るもの（heavy_job の記録、失敗の3点報告、滞在の3レベル）、区切りの見直し（2026-12-16）、VRAM の実測 TASK-05（2026-12-16。/free で ComfyUI が約 6.6GB 手放すことを確かめた。free_model_api は読む所を作るまで null のまま）は済み。ハーネスで選べる code タスクはない。残りは人が進める TASK-17（4面図。3D・2D のソフトは未導入で、AgentUser に入れるところから）→ TASK-06（帰還の演出。最初の返事 17.8 秒の実測あり）と、理由の語の TASK-18（R2 のうちに）。進め方は 5AI ハーネス v2（docs\TASKS.md、ai_harness.bat）
 - コードの最終変更: TASK-27（2026-12-15、テスト 393）。そのあとは文書とハーネスだけ。コミット番号は git log で見る
 - コミット（R1〜R2b）: R1a 29110cc、R1b 81ed817、R1c 14678e1、R1d cc61a1a、R2a c3b09f0（system プロンプトの日本語化、say のログ）、R2a-2 5ff1b97（読み込み時間）、R2b 52e816a（SPEC-AGENT-002 v2.1）、R2b-2（文書の片付け）。R2c 以降のコミットは各節に書く
 - 読み方: 冒頭の2節（この節と「次のチャットへ」）は今の状態に合わせて直す。下の日付つきの節は日付順（下ほど新しい）で、テストの本数や文書の版はその節を書いた時点のもの
 
 ## 次のチャットへ
 
-- 読む順番: docs\HANDOFF-20261215_R2d区切り.md（最新の現在地）→ docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§32 → DESIGN.md v0.18 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
+- 読む順番: docs\HANDOFF-20261215_R2d区切り.md（最新の現在地）→ docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§32 → DESIGN.md v0.19 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
 - やりとりの決まりは HANDOFF-20261207 §0 と HANDOFF-20261210 §25〜§32 の「作業の約束」のとおり。追加: クリップボード方式では「コピーしたら PowerShell には貼らずに go だけ入力」と案内する。PowerShell 5.1 では -LiteralPath と -Include を一緒に使わない（-Include が効かない）
 - テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。393本 OK が基準（TASK-27、2026-12-15）。PowerShell から結果を取り込むときは cmd.exe /c の中で 2>&1 をまとめる
 - テストの約束（全部のテスト）: 新しいテストは直す前のコードで落ちることを先に確かめる（落ちなければテストのほうを直す）。既存のテストを通すためにテストを書き換えない（変えるなら理由を先に説明する）。「全部通った」は壊していない確認で、新しい動きの確認ではない。実際に渡るもの（LLM へのメッセージ、ファイル、イベント）を見て確かめる。合格の本数は前の結果から引き継がず毎回足し算で出す（読み込めないテストファイルは中が何本でも1件と数えられる）
 - ダンプの約束: 確認に要る表示はアシスタントがスクリプトで作り、results\ に BOM なしの UTF-8 で保存して添付してもらう（BOM つきだと添付で日本語が消える）。途中で止まっても finally で残す。日本語が消えた結果から数字や意味を読まない。ファイルの場所は決めつけず git ls-files で探す。PowerShell で git の出力を読むときは [Console]::OutputEncoding を UTF-8 にし、ls-files には -c core.quotepath=false を付ける（日本語のファイル名が化けてダンプが止まった、2026-12-15）
 - 頭の起動: デスクトップの companion_start.bat（Ollama 11435 の確認 → ComfyUI 8188 → 頭 8770 → ブラウザ）。手で起動するなら A:\workspace\companion で python server.py。止めるときは各ウィンドウで Ctrl+C（ダウンロード中・格納中は止めない）
+- 3D・2D のソフト（VRoid Studio、Blender、画像編集など）はまだ何も入っていない。入れるのは AgentUser で、置き場所は A:\ の下にし、paths.yaml に行を足す（Blender の 12-08 の決めと同じ）。使う手順を書く前に、入れるところから始める（2026-12-16）
+- 手順を書く前に、使う道具が入っているか、どのユーザーでどこに置くかを STATUS と HANDOFF で確かめる。記録にないことは決めつけずに確かめてから進める。測定や確認の手順は、キーを押させずに1本のスクリプトで順に進める形にし、スクリプトと順序を全部書く。書き込みスクリプトは、値を変えるファイルを読む既存テストを先に探す（2026-12-16）
 
 ## R1 で作ったもの（A:\workspace\companion\）
 
@@ -674,3 +676,17 @@
 - やったこと: DESIGN を v0.18 にし、末尾の追記に TASK-08・10・11・13・16 の決めを書いた（どれも今の動きを正とし、コードは変えない）。TASKS で TASK-08・TASK-10・TASK-11・TASK-13・TASK-16・TASK-25 を閉じ、TASK-15 を却下、TASK-20 を TASK-18 にまとめ、共通前提の基準を 393 本に直した。TASK-18 には、comfy_generate が 253・269 行目で ValueError の本文を理由の語にしていることをメモした。TASK-28 は保留のまま。STATUS の冒頭（最終更新・段階・コードの最終変更・読む順番・テストの基準）とダンプの約束を直した。companion は変えていない。
 - テスト: 393 本（companion は変更なし）
 - 教訓: PowerShell で git の出力を読むときは UTF-8 にし、ls-files に -c core.quotepath=false を付ける（日本語のファイル名が化けてダンプが止まった）。決めるだけの design タスクの多くは、今のコードの動きを確かめれば「今の動きを正とする」で閉じられた。品質管理の案は、承認の前に今のコードで確かめる。書き込みスクリプトは HEAD を決め打ちで確かめるので、間に HANDOFF のコミットが入ると止まる（前のスクリプトは 8176d54 を見ていた）。区切りの書き込みは HANDOFF のコミットより先にするか、HEAD の値を作り直す。
+
+## 2026-12-16 VRAM の実測（TASK-05）
+- 日付: 2026-12-16
+- 意図: /free で ComfyUI がどれだけ手放すかを確かめ、施設の stay.free_model_api に "/free" を書くかを決める（DESIGN v0.17 追記）。あわせて、生成の前後の LLM と ComfyUI の量と、最初の返事の遅さ（TASK-06 の材料）を測る。
+- 測り方: AgentUser の PowerShell で1秒ごとに CSV に記録した。全体は nvidia-smi の memory.used（プロセスごとの量は Insufficient Permissions か N/A で取れない）。ComfyUI と Ollama の分は、Windows の GPU プロセスメモリ（CIM の GPUProcessMemory の DedicatedUsage）のうち、ComfyUI と同じ GPU（LUID）の分だけを足した（別の GPU の値が混ざり、StreamDeck が 78,948MB と出たため）。ComfyUI の /system_stats の torch_vram_total はピークでも 2.8GB しか出ず、使っている量を表さない。Ollama の /api/ps は、VRAM が増えてから約 11 秒遅れてモデルを出す。記録は results\r2d_vram_20261216-195416（csv・summary）、results\r2d_vram_D_20261216-200921（csv・summary）、results\r2d_vram_logs_20261216.txt。
+- 結果（MiB）: 起動直後は全体 約 2,400、ComfyUI 336、LLM なし。会話のあと（glm-4.7-flash）は全体 約 21,800、LLM 18,896（/api/ps の size_vram）。
+- 結果（頭から1枚、19:56）: LLM を降ろすと全体 2,472 → 生成のピークで全体 12,026・ComfyUI 9,879 → 生成の最後の /free で全体 2,622・ComfyUI 471 → LLM が戻って全体 21,935。生成は約 10 秒、LLM の読み込み直しを含む返事は 5.48 秒。滞在のログは model_warm → process_warm の順に出た（TASK-21 の実機での確認）。
+- 結果（/free の効き目）: LLM を降ろし、/prompt に companion\workflows\sdxl_txt2img.json を送って1枚生成し、/free は送らない。生成のあと ComfyUI 7,031（全体 9,042）が 30 秒変わらなかった。/free を送ると1秒で ComfyUI 407（全体 2,418）。/free で約 6.6GB 手放す。
+- 結果（LLM を載せたまま生成）: 全体が 23,776 / 24,564 まで上がり、ComfyUI はモデルを載せきれなかった（ピーク 2,630）。生成の前に LLM を降ろす今の作り（SPEC-VRAM-001）が要る。
+- 結果（最初の返事）: LLM が載っていない状態から 17.8 秒（TASK-06 に書いた）。
+- 決めたこと（b を選んだ）: stay.free_model_api は null のままにした。今の companion のコードは free_model_api を読まず（comfy_client が生成のたびに /free を呼ぶ）、書いても動きが変わらないため。読む所（連続生成 BHV-069 など）を作るときに "/free" を書き、実物の施設で null を確かめている既存テスト test_facilities.py 127 行目も、そのとき人の承認で直す。
+- 測っていないもの: E（VRoid Studio と同時）。3D・2D のソフトがまだ何も入っていないため。VRoid Studio を AgentUser に入れてから測る（TASK-17）。
+- テスト: 393 本（companion は変更なし）
+- 教訓: ComfyUI の画面から直接生成しない（足りない部品のダウンロードを促される。モデルの取り込みは L1 の承認カードを通す決まり）。直接送るときは /prompt に companion\workflows\sdxl_txt2img.json を送る。/free の効き目を測るときは LLM を先に降ろす（載せたままだと ComfyUI がモデルを載せきれず、比べられない）。測定の手順はキーを押させる形にせず、1本のスクリプトで順に進める。手順を書く前に、使う道具が入っているか、どのユーザーでどこに置くかを STATUS と HANDOFF で確かめる（VRoid Studio が入っている前提で手順を書いてしまった）。書き込みスクリプトは、値を変えるファイルを読む既存テストを先に探す（1回目は test_facilities の test_real_folder が実物の workshop.yaml の null を確かめていて止まり、元に戻した）。
