@@ -8,7 +8,7 @@
 
 ## 次のチャットへ
 
-- 読む順番: docs\HANDOFF-20261216_TASK05完了.md（最新の現在地）→ docs\HANDOFF-20261215_R2d区切り.md → docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§32 → DESIGN.md v0.20 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
+- 読む順番: docs\HANDOFF-20261217_3D導入とE計測.md（最新の現在地）→ docs\HANDOFF-20261216_TASK05完了.md → docs\HANDOFF-20261215_R2d区切り.md → docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§32 → DESIGN.md v0.20 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
 - やりとりの決まりは HANDOFF-20261207 §0 と HANDOFF-20261210 §25〜§32 の「作業の約束」のとおり。追加: クリップボード方式では「コピーしたら PowerShell には貼らずに go だけ入力」と案内する。PowerShell 5.1 では -LiteralPath と -Include を一緒に使わない（-Include が効かない）
 - テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。400本 OK が基準（TASK-29、2026-12-17）。PowerShell から結果を取り込むときは cmd.exe /c の中で 2>&1 をまとめる
 - テストの約束（全部のテスト）: 新しいテストは直す前のコードで落ちることを先に確かめる（落ちなければテストのほうを直す）。既存のテストを通すためにテストを書き換えない（変えるなら理由を先に説明する）。「全部通った」は壊していない確認で、新しい動きの確認ではない。実際に渡るもの（LLM へのメッセージ、ファイル、イベント）を見て確かめる。合格の本数は前の結果から引き継がず毎回足し算で出す（読み込めないテストファイルは中が何本でも1件と数えられる）
