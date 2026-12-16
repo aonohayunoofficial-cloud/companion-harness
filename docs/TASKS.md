@@ -166,6 +166,7 @@
 
 ### - [ ] TASK-17: 4面図（キャラの turnaround）を作れるようにする方法を決める
 - 前提（2026-12-16）: 3D・2D のソフト（VRoid Studio、Blender、画像編集など）はまだ何も入っていない。VRoid Studio は AgentUser に入れる（置き場所は A:\ の下にし、paths.yaml に行を足す。Blender の 12-08 の決めと同じ）。入れる手順（置き場所、門の表の行、導入は L2 で手順を確かめながら行う、インストーラーが C:\ にしか入らないなら D1 の既知の例外にするか）もこのタスクで決める。入れたら TASK-05 の E（VRoid Studio と同時の VRAM）を同じ記録スクリプトで測る。
+- 前提（2026-12-17）: VRoid Studio 2.3.0 を A:\VRoidStudio\2.3.0\、Blender 5.3.1（zip 版。設定は blender.exe の隣の portable\ の中）を A:\Blender\blender-5.3.1-windows-x64\ に AgentUser で入れた。winget で一度 C:\ に入ってしまい、消して入れ直した（記録 results\reinstall_3d_20261217-020657.txt、results\launch_clean_20261217-022624.txt）。paths.yaml に BLENDER と VROID_STUDIO（どちらも L1）を足した。A:\ の外に書くのは、VRoid の AppData\LocalLow\pixiv\VRoid Studio と AppData\LocalLow\Unity\pixiv_VRoid Studio（Unity の解析とキャッシュ）、Blender の AppData\Local\Blender Foundation\Blender\Cache（シェーダーと資産の索引のキャッシュ）で、D1 の既知の例外とする（門では許可しない）。VRoid で作ったモデルと VRM の保存先はまだ決めていない（このタスクで決める）。2D のソフトはまだ入っていない。次は TASK-05 の E（VRoid Studio と同時の VRAM）。
 - 種類: design
 - 目的・仕様:
   - 2026-12-14 の実機で、VRM の素材の4面図を頼むと4回別々に生成され、毎回違う絵になった。確かめたこと: comfy_generate は1回1枚でシードが毎回ランダム（tools_comfy.py 270 行目 secrets.randbelow）、画像は 832×1216 の縦長、ネガティブプロンプトが空、turnaround のタグがない、シャチが dolphin と訳された（orca が正しい）。

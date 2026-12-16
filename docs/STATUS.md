@@ -1,7 +1,7 @@
 # STATUS - デスクトップAIコンパニオン
 
 - 最終更新: 2026-12-17
-- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c・R2e 済み。R2d で作るもの（heavy_job の記録、失敗の3点報告、滞在の3レベル）、区切りの見直し（2026-12-16）、VRAM の実測 TASK-05（2026-12-16。/free で ComfyUI が約 6.6GB 手放すことを確かめた。free_model_api は読む所を作るまで null のまま）は済み。TASK-18（理由の語）は決め（2026-12-16、DESIGN v0.20）、TASK-30 と TASK-29 で作った（2026-12-17、テスト 400）。ハーネスで選べる code タスクはない。残りは人が進める TASK-17（4面図。3D・2D のソフトは未導入で、AgentUser に入れるところから）→ TASK-06（帰還の演出。最初の返事 17.8 秒の実測あり）。進め方は 5AI ハーネス v2（docs\TASKS.md、ai_harness.bat）
+- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c・R2e 済み。R2d で作るもの（heavy_job の記録、失敗の3点報告、滞在の3レベル）、区切りの見直し（2026-12-16）、VRAM の実測 TASK-05（2026-12-16。/free で ComfyUI が約 6.6GB 手放すことを確かめた。free_model_api は読む所を作るまで null のまま）は済み。TASK-18（理由の語）は決め（2026-12-16、DESIGN v0.20）、TASK-30 と TASK-29 で作った（2026-12-17、テスト 400）。ハーネスで選べる code タスクはない。残りは人が進める TASK-17（4面図。VRoid Studio 2.3.0 と Blender 5.3.1 は 2026-12-17 に A:\ へ入れた。次は TASK-05 の E と、4面図の方法を決める）→ TASK-06（帰還の演出。最初の返事 17.8 秒の実測あり）。進め方は 5AI ハーネス v2（docs\TASKS.md、ai_harness.bat）
 - コードの最終変更: TASK-29（2026-12-17、テスト 400）。コミット番号は git log で見る
 - コミット（R1〜R2b）: R1a 29110cc、R1b 81ed817、R1c 14678e1、R1d cc61a1a、R2a c3b09f0（system プロンプトの日本語化、say のログ）、R2a-2 5ff1b97（読み込み時間）、R2b 52e816a（SPEC-AGENT-002 v2.1）、R2b-2（文書の片付け）。R2c 以降のコミットは各節に書く
 - 読み方: 冒頭の2節（この節と「次のチャットへ」）は今の状態に合わせて直す。下の日付つきの節は日付順（下ほど新しい）で、テストの本数や文書の版はその節を書いた時点のもの
@@ -14,7 +14,7 @@
 - テストの約束（全部のテスト）: 新しいテストは直す前のコードで落ちることを先に確かめる（落ちなければテストのほうを直す）。既存のテストを通すためにテストを書き換えない（変えるなら理由を先に説明する）。「全部通った」は壊していない確認で、新しい動きの確認ではない。実際に渡るもの（LLM へのメッセージ、ファイル、イベント）を見て確かめる。合格の本数は前の結果から引き継がず毎回足し算で出す（読み込めないテストファイルは中が何本でも1件と数えられる）
 - ダンプの約束: 確認に要る表示はアシスタントがスクリプトで作り、results\ に BOM なしの UTF-8 で保存して添付してもらう（BOM つきだと添付で日本語が消える）。途中で止まっても finally で残す。日本語が消えた結果から数字や意味を読まない。ファイルの場所は決めつけず git ls-files で探す。PowerShell で git の出力を読むときは [Console]::OutputEncoding を UTF-8 にし、ls-files には -c core.quotepath=false を付ける（日本語のファイル名が化けてダンプが止まった、2026-12-15）
 - 頭の起動: デスクトップの companion_start.bat（Ollama 11435 の確認 → ComfyUI 8188 → 頭 8770 → ブラウザ）。手で起動するなら A:\workspace\companion で python server.py。止めるときは各ウィンドウで Ctrl+C（ダウンロード中・格納中は止めない）
-- 3D・2D のソフト（VRoid Studio、Blender、画像編集など）はまだ何も入っていない。入れるのは AgentUser で、置き場所は A:\ の下にし、paths.yaml に行を足す（Blender の 12-08 の決めと同じ）。使う手順を書く前に、入れるところから始める（2026-12-16）
+- 3D のソフト（2026-12-17）: VRoid Studio 2.3.0 は A:\VRoidStudio\2.3.0\、Blender 5.3.1 は A:\Blender\blender-5.3.1-windows-x64\（zip 版、設定は portable\ の中）。どちらも AgentUser で入れ、paths.yaml に L1 の行を足した。A:\ の外のキャッシュは D1 の既知の例外（下の「2026-12-17 VRoid Studio と Blender の導入」）。2D のソフトはまだない
 - 手順を書く前に、使う道具が入っているか、どのユーザーでどこに置くかを STATUS と HANDOFF で確かめる。記録にないことは決めつけずに確かめてから進める。測定や確認の手順は、キーを押させずに1本のスクリプトで順に進める形にし、スクリプトと順序を全部書く。書き込みスクリプトは、値を変えるファイルを読む既存テストを先に探す（2026-12-16）
 
 ## R1 で作ったもの（A:\workspace\companion\）
@@ -722,3 +722,14 @@
 - 教訓2: ハーネスは DESIGN.md をプログラマーに添付しない。code のタスクが DESIGN の表や値に頼るときは、原文を TASKS の目的・仕様に写す（TASKS の共通前提に足した）。TASK-29 では材料が届かず、プログラマーが2回止まった。
 - 教訓3: test_task29_comfy_reasons.py は、DESIGN.md の v0.20 を含む見出しの節の Markdown の表（理由の語 | 段階 | text | next、1行1語）を読み、頭の報告と照らす。表の形を変えたり、節を分けたりすると、このテストが落ちる。表を直すときはテストも見る。DESIGN に箇条書きで書いた表は機械で読めないので、照らす表は最初から Markdown の表で書く。
 - 教訓4: テスターのテストを読まずにプログラマーへの補足（「今ある3語は DESIGN と照らさない」）を書き、テストと食い違った。補足を書く前に、そのテストを読む。
+
+## 2026-12-17 VRoid Studio と Blender の導入
+- 日付: 2026-12-17
+- 意図: TASK-17（4面図）の前に、決めてあった置き場所（AgentUser、A:\ の下、paths.yaml に行を足す。Blender は 12-08 の決めで zip 版、設定もフォルダの中）でソフトを入れる。
+- 一度目のまちがい: winget の既定で入れたら C:\ に入った（Blender は C:\Program Files の MSI、VRoid は AppData\Local\Programs）。TASK-17 の前提と STATUS の決めを読まずに winget を勧めたため（results\install_3d_20261217-015216.txt、install_where_20261217-020120.txt）。
+- 入れ直し（results\reinstall_3d_20261217-020657.txt）: 両方を winget でアンインストールした。Blender は公式の zip（blender-5.3.1-windows-x64.zip、公式の .sha256 と照合）を A:\Blender\ に展開し、blender.exe の隣に portable\ を作った（公式マニュアルのやり方。一度起動して portable\config\recents.toml ができるのを確かめた）。VRoid は同じインストーラー（Inno、winget の SHA256 と照合）を /DIR で A:\VRoidStudio\2.3.0\ に入れた。スタートメニューに「Blender 5.3 (A)」（AgentUser 用）を作った。.blend の関連付けはない。
+- 後片付け（results\launch_clean_20261217-022624.txt）: Blender の winget アンインストールは EXIT=0 でもファイル（6628 個、947MB）を残した。管理者で msiexec /x（1605 = 済み）のあと C:\Program Files\Blender Foundation を消した。
+- A:\ の外に書くもの（一度ずつ起動して確かめた）: VRoid は AppData\LocalLow\pixiv\VRoid Studio（Unity の解析イベント）と AppData\LocalLow\Unity\pixiv_VRoid Studio（キャッシュ）。Blender は AppData\Local\Blender Foundation\Blender\Cache（vk-spirv-cache、asset-library-indices。portable でもここに書く作り）。どれもソフト自身のキャッシュで、D1 の既知の例外とする。門（paths.yaml）では許可しない。SPEC-BASE-001 への追記は D1 のほかの例外と一緒に行う。
+- paths.yaml: BLENDER（A:\Blender\）と VROID_STUDIO（A:\VRoidStudio\）を L1 で足した。頭を動かしているときは、読み直すために再起動する。
+- 教訓5: ソフトを入れる前に、TASKS の前提と STATUS の決め（置き場所、入れ方）を読む。winget は置き場所をインストーラー任せにするので、そのままでは決めを守れない。
+- 残り: VRoid で作ったモデルと VRM の保存先（TASK-17）、TASK-05 の E（VRoid Studio と同時の VRAM）。results\dl_20261217-020657\（入れたファイル約 0.8GB）は消してよい。

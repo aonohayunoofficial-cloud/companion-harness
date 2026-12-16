@@ -10,6 +10,8 @@ paths:
   - {name: MODELS_OLLAMA,    path: 'A:\models\ollama\',          write: L1}
   - {name: COMFYUI_HOME,     path: 'A:\ComfyUI\',                write: L1}
   - {name: MODELS_COMFYUI,   path: 'A:\ComfyUI\ComfyUI\models\', write: L1}
+  - {name: BLENDER,          path: 'A:\Blender\',                write: L1}
+  - {name: VROID_STUDIO,     path: 'A:\VRoidStudio\',            write: L1}
   - {name: WORKSPACE,        path: 'A:\workspace\',              write: L0}
   - {name: VOICES,           path: 'A:\workspace\voices\',       write: L0}
   - {name: REFAUDIO,         path: 'A:\workspace\refaudio\',     write: L1}
