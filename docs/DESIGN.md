@@ -151,7 +151,7 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 | v0.17 | 2026-12-15 | 末尾に「v0.17 追記」（滞在の3レベル、TASK-04）を足した |
 | v0.18 | 2026-12-16 | 末尾に「v0.18 追記」（R2d の区切りの見直し。TASK-08・10・11・13・16 の決め）を足した |
 | v0.19 | 2026-12-16 | 末尾に「v0.19 追記」（VRAM の実測と free_model_api、TASK-05）を足した |
-| v0.20 | 2026-12-16 | 末尾に「v0.20 追記」（理由の語の出所と報告の表、TASK-18）を足した |
+| v0.20 | 2026-12-16 | 末尾に「v0.20 追記」（理由の語の出所と報告の表、TASK-18）を足した。同じ日に報告の表を Markdown の表の形にした（TASK-29 のテストが読むため） |
 
 ## v0.6 追記（2026-12-10）R2c-3c-6 隔離フォルダーの片付け
 - 隔離フォルダー（B:\quarantine）の削除は L1。消せるのは頭が自分で作った名前（civitai_<版番号>.safetensors）だけで、current.json で installed になり、checkpoints に同じ大きさのコピーがあるときだけ（comfy_clean_quarantine、LLM の引数なし）。
@@ -205,14 +205,35 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 - 決め2（表を埋める）: comfy_generate が返す語をすべて頭の報告の表（GPU_REPORT_STAGES と GPU_REPORT_LINES）に載せる。v0.16 追記の段階の語の表は実装に入っていなかった（3語だけ）ので、ここで載せる。v0.16 の表に bad_prompt・empty_prompt・prompt_too_long・bad_workflow を llm_released として足す。comfy_status_ に3桁の数字が付く語（comfy_client の status_%d から）は、報告の中だけで1つの語として扱い（段階 comfy_sent）、external_error にしない。SAFE_ERROR そのものは変えない（ほかの所でも使っているため）。
 - 決め3（表にない語）: 今のまま（TASK-03 C3。「うまくいきませんでした（語）」と「もう一度試す」）。gpu_job のツールは表に載った語だけを返すことを決まりにし、見張りのテストで確かめる。決め1と2のあとで表にない語になるのは、頭が作る例外の型の名前だけ。固定の語に丸める案は取らなかった（出所で閉じれば外部の値は来ない。TASK-03 C3 の既存テストとも食い違う）。
 - 決め4（LLM へのツール結果）: 今のまま。頭が external_error に丸めるのは、今と同じく external の印のあるツールだけ（comfy_generate は external ではない）。
-- 報告の表（段階、text、next）:
-  - llm_unload_failed・comfy_not_running・comfy_not_png: 今の文と段階のまま。
-  - bad_prompt・empty_prompt・prompt_too_long（llm_released）: 「描くものの書き方をうまく読めませんでした」、「描くものを短く言い直す」。
-  - bad_shape（llm_released）: 「絵の形の指定を読めませんでした」、「縦長・横長・正方形から選ぶ」。
-  - unknown_model（llm_released）: 「そのモデルが見つかりませんでした」、「入っているモデルから選ぶ」。
-  - no_out_dir・list_failed・bad_workflow・out_dir_failed・out_dir_link（llm_released）: 「描く準備ができませんでした」、「頭の設定を確かめる」。
-  - comfy_timeout（comfy_sent）: 「時間内に描き終わりませんでした」、「少し待ってからもう一度試す」。
-  - comfy_network・comfy_too_big・comfy_rejected・comfy_status_<3桁>・comfy_not_json・comfy_bad_json・comfy_no_prompt_id・comfy_node_errors・comfy_generation_failed・comfy_no_image（comfy_sent）: 「ComfyUI で描けませんでした」、「もう一度試す」。
-  - save_failed（image_received）: 「描けましたが、保存できませんでした」、「保存先の空きを確かめる」。
+- 報告の表（2026-12-16 に表の形にした）: TASK-29 のテスト（test_task29_comfy_reasons.py）がこの節の表を読み、頭の報告と照らす。列の順（理由の語、段階、text、next）と1行1語を変えない。text と next はかぎかっこなしの文そのもの。今ある3語の文は head.py の今の値を写した。comfy_status_（3桁の数字）の行は人が読むためのもので、テストは読み飛ばす（報告の中で comfy_status_ と3桁の数字の形の語として扱う）。
+
+| 理由の語 | 段階 | text | next |
+|---|---|---|---|
+| llm_unload_failed | not_started | 画像を作る準備ができず、始められませんでした | 少し待ってからもう一度試す |
+| comfy_not_running | llm_released | ComfyUI が動いていませんでした | ComfyUI を起動してからもう一度試す |
+| comfy_not_png | comfy_sent | できあがったものが画像ではありませんでした | もう一度試す |
+| bad_prompt | llm_released | 描くものの書き方をうまく読めませんでした | 描くものを短く言い直す |
+| empty_prompt | llm_released | 描くものの書き方をうまく読めませんでした | 描くものを短く言い直す |
+| prompt_too_long | llm_released | 描くものの書き方をうまく読めませんでした | 描くものを短く言い直す |
+| bad_shape | llm_released | 絵の形の指定を読めませんでした | 縦長・横長・正方形から選ぶ |
+| unknown_model | llm_released | そのモデルが見つかりませんでした | 入っているモデルから選ぶ |
+| no_out_dir | llm_released | 描く準備ができませんでした | 頭の設定を確かめる |
+| list_failed | llm_released | 描く準備ができませんでした | 頭の設定を確かめる |
+| bad_workflow | llm_released | 描く準備ができませんでした | 頭の設定を確かめる |
+| out_dir_failed | llm_released | 描く準備ができませんでした | 頭の設定を確かめる |
+| out_dir_link | llm_released | 描く準備ができませんでした | 頭の設定を確かめる |
+| comfy_timeout | comfy_sent | 時間内に描き終わりませんでした | 少し待ってからもう一度試す |
+| comfy_network | comfy_sent | ComfyUI で描けませんでした | もう一度試す |
+| comfy_too_big | comfy_sent | ComfyUI で描けませんでした | もう一度試す |
+| comfy_rejected | comfy_sent | ComfyUI で描けませんでした | もう一度試す |
+| comfy_status_（3桁の数字） | comfy_sent | ComfyUI で描けませんでした | もう一度試す |
+| comfy_not_json | comfy_sent | ComfyUI で描けませんでした | もう一度試す |
+| comfy_bad_json | comfy_sent | ComfyUI で描けませんでした | もう一度試す |
+| comfy_no_prompt_id | comfy_sent | ComfyUI で描けませんでした | もう一度試す |
+| comfy_node_errors | comfy_sent | ComfyUI で描けませんでした | もう一度試す |
+| comfy_generation_failed | comfy_sent | ComfyUI で描けませんでした | もう一度試す |
+| comfy_no_image | comfy_sent | ComfyUI で描けませんでした | もう一度試す |
+| save_failed | image_received | 描けましたが、保存できませんでした | 保存先の空きを確かめる |
+
 - 段階の注: comfy_timeout は接続の時点の時間切れでも comfy_sent になる（comfy_client は区別しない）。
 - 作るのは TASK-29。範囲の外で見つけた head.py の llm_error のログの repr(e)（例外の本文と接続先がログに入る）は TASK-30 にした。facilities.py の FacilityError の文は、起動を止めるときのコンソールにだけ出て、LLM にもログにも入らないので、今は扱わない。
