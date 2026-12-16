@@ -1,16 +1,16 @@
 # STATUS - デスクトップAIコンパニオン
 
-- 最終更新: 2026-12-16
-- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c・R2e 済み。R2d で作るもの（heavy_job の記録、失敗の3点報告、滞在の3レベル）、区切りの見直し（2026-12-16）、VRAM の実測 TASK-05（2026-12-16。/free で ComfyUI が約 6.6GB 手放すことを確かめた。free_model_api は読む所を作るまで null のまま）は済み。TASK-18（理由の語）は決めた（2026-12-16、DESIGN v0.20）。ハーネスで選べる code タスクは TASK-29（理由の語を出所で閉じ、報告の表を埋める）と TASK-30（LLM エラーのログを型の名前だけにする）。残りは人が進める TASK-17（4面図。3D・2D のソフトは未導入で、AgentUser に入れるところから）→ TASK-06（帰還の演出。最初の返事 17.8 秒の実測あり）。進め方は 5AI ハーネス v2（docs\TASKS.md、ai_harness.bat）
-- コードの最終変更: TASK-27（2026-12-15、テスト 393）。そのあとは文書とハーネスだけ。コミット番号は git log で見る
+- 最終更新: 2026-12-17
+- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c・R2e 済み。R2d で作るもの（heavy_job の記録、失敗の3点報告、滞在の3レベル）、区切りの見直し（2026-12-16）、VRAM の実測 TASK-05（2026-12-16。/free で ComfyUI が約 6.6GB 手放すことを確かめた。free_model_api は読む所を作るまで null のまま）は済み。TASK-18（理由の語）は決め（2026-12-16、DESIGN v0.20）、TASK-30 と TASK-29 で作った（2026-12-17、テスト 400）。ハーネスで選べる code タスクはない。残りは人が進める TASK-17（4面図。3D・2D のソフトは未導入で、AgentUser に入れるところから）→ TASK-06（帰還の演出。最初の返事 17.8 秒の実測あり）。進め方は 5AI ハーネス v2（docs\TASKS.md、ai_harness.bat）
+- コードの最終変更: TASK-29（2026-12-17、テスト 400）。コミット番号は git log で見る
 - コミット（R1〜R2b）: R1a 29110cc、R1b 81ed817、R1c 14678e1、R1d cc61a1a、R2a c3b09f0（system プロンプトの日本語化、say のログ）、R2a-2 5ff1b97（読み込み時間）、R2b 52e816a（SPEC-AGENT-002 v2.1）、R2b-2（文書の片付け）。R2c 以降のコミットは各節に書く
 - 読み方: 冒頭の2節（この節と「次のチャットへ」）は今の状態に合わせて直す。下の日付つきの節は日付順（下ほど新しい）で、テストの本数や文書の版はその節を書いた時点のもの
 
 ## 次のチャットへ
 
-- 読む順番: docs\HANDOFF-20261216_TASK05完了.md（最新の現在地）→ docs\HANDOFF-20261215_R2d区切り.md→ docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§32 → DESIGN.md v0.20 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
+- 読む順番: docs\HANDOFF-20261216_TASK05完了.md（最新の現在地）→ docs\HANDOFF-20261215_R2d区切り.md → docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§32 → DESIGN.md v0.20 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
 - やりとりの決まりは HANDOFF-20261207 §0 と HANDOFF-20261210 §25〜§32 の「作業の約束」のとおり。追加: クリップボード方式では「コピーしたら PowerShell には貼らずに go だけ入力」と案内する。PowerShell 5.1 では -LiteralPath と -Include を一緒に使わない（-Include が効かない）
-- テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。393本 OK が基準（TASK-27、2026-12-15）。PowerShell から結果を取り込むときは cmd.exe /c の中で 2>&1 をまとめる
+- テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。400本 OK が基準（TASK-29、2026-12-17）。PowerShell から結果を取り込むときは cmd.exe /c の中で 2>&1 をまとめる
 - テストの約束（全部のテスト）: 新しいテストは直す前のコードで落ちることを先に確かめる（落ちなければテストのほうを直す）。既存のテストを通すためにテストを書き換えない（変えるなら理由を先に説明する）。「全部通った」は壊していない確認で、新しい動きの確認ではない。実際に渡るもの（LLM へのメッセージ、ファイル、イベント）を見て確かめる。合格の本数は前の結果から引き継がず毎回足し算で出す（読み込めないテストファイルは中が何本でも1件と数えられる）
 - ダンプの約束: 確認に要る表示はアシスタントがスクリプトで作り、results\ に BOM なしの UTF-8 で保存して添付してもらう（BOM つきだと添付で日本語が消える）。途中で止まっても finally で残す。日本語が消えた結果から数字や意味を読まない。ファイルの場所は決めつけず git ls-files で探す。PowerShell で git の出力を読むときは [Console]::OutputEncoding を UTF-8 にし、ls-files には -c core.quotepath=false を付ける（日本語のファイル名が化けてダンプが止まった、2026-12-15）
 - 頭の起動: デスクトップの companion_start.bat（Ollama 11435 の確認 → ComfyUI 8188 → 頭 8770 → ブラウザ）。手で起動するなら A:\workspace\companion で python server.py。止めるときは各ウィンドウで Ctrl+C（ダウンロード中・格納中は止めない）
@@ -713,3 +713,12 @@
 - やったこと: `companion/tools_comfy.py` に `_origin_reason` と箇所ごとの許可語集合（`QUERY_REASONS`・`PROMPT_REASONS`・`WORKFLOW_REASONS`）を追加して未登録の例外本文を既定語に丸め、`companion/head.py` の `GPU_REPORT_STAGES`・`GPU_REPORT_LINES` と `_gpu_report` に v0.20 の全理由語および `comfy_status_` 3桁対応を追加し、AST による見張りテストを含む単体テスト（`companion/tests/test_task29_comfy_reasons.py`）を 5 本追加した。
 - テスト: 395 + 5 = 400 本（全テスト OK）
 - 教訓: 理由の語を増やす箇所と利用者向けの報告表が別ファイルに分かれている場合、ソースコードを AST で走査して返りうる理由語を集める見張りテストを置き、かつ期待値を本体の辞書ではなく `DESIGN.md` の表から直接読み取る形にしておくと、実装側の載せ忘れや転記ミスを二重に防げる。
+
+## 2026-12-17 TASK-30・TASK-29 の確認と教訓
+- 日付: 2026-12-17
+- 意図: ハーネスで作った TASK-30 と TASK-29 を、合格条件と安全の約束に照らして人の側でも確かめ、つまずいた所を次に生かす。
+- 確かめたこと（results\after_harness_check_20261217-014510.txt）: HEAD a87dc45 で origin と一致、作業ツリーは空、自己検査 OK（選べるタスクなし）、テスト 400 本 OK（393＋TASK-30 の2本＋TASK-29 の5本）。変えたコードは head.py と tools_comfy.py だけで、既存のテストは書き換えていない。str(e) は tools_comfy.py の _origin_reason の比べる所だけに残り、本文は返さない。報告の表は DESIGN v0.20 の表の 22 行を足し、今ある3語は変えていない。comfy_status_ と3桁の数字の語は報告の中だけで1行として扱い、SAFE_ERROR は変えていない。
+- 教訓1: runner の自己検査は `python .ai_harness\runner.py t`（命令の表の "t"）。--selftest のような引数はない（2026-12-16 に、確かめずに引数を決めて一度止まった）。
+- 教訓2: ハーネスは DESIGN.md をプログラマーに添付しない。code のタスクが DESIGN の表や値に頼るときは、原文を TASKS の目的・仕様に写す（TASKS の共通前提に足した）。TASK-29 では材料が届かず、プログラマーが2回止まった。
+- 教訓3: test_task29_comfy_reasons.py は、DESIGN.md の v0.20 を含む見出しの節の Markdown の表（理由の語 | 段階 | text | next、1行1語）を読み、頭の報告と照らす。表の形を変えたり、節を分けたりすると、このテストが落ちる。表を直すときはテストも見る。DESIGN に箇条書きで書いた表は機械で読めないので、照らす表は最初から Markdown の表で書く。
+- 教訓4: テスターのテストを読まずにプログラマーへの補足（「今ある3語は DESIGN と照らさない」）を書き、テストと食い違った。補足を書く前に、そのテストを読む。

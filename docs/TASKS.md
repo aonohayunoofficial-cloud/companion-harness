@@ -2,7 +2,7 @@
 
 ## 共通前提（ハーネスが毎回添付する）
 - プロジェクト: デスクトップAIコンパニオンの「頭」（A:\workspace\companion\、Python 3.15、Windows）。正の記録は docs\STATUS.md と docs\specs\SPEC-AGENT-002_v2.3。
-- テスト: unittest（pytest は使わない）。`python -m unittest discover -s companion\tests -p "test_*.py"`。今の基準 393 本 OK（2026-12-15、TASK-27 のあと）。
+- テスト: unittest（pytest は使わない）。`python -m unittest discover -s companion\tests -p "test_*.py"`。今の基準 400 本 OK（2026-12-17、TASK-29 のあと）。
 - テストの約束: 新しいテストは直す前のコードで落ちること。既存のテストは書き換えない。書き込みは tests\ の下の一時フォルダー（tempfile.mkdtemp(dir=HERE)）だけ。ネットワーク、本物の Ollama・ComfyUI は使わない（MockLLM、偽の接続を使う）。skip は使わない。
 - テストの準備（2026-12-15、TASK-21）: 一時フォルダーに置く設定やファイルは、既存の読み込みの決まりに合わせる。例: 施設の yaml はファイル名と中の id を同じにする（違うと facilities.py が FacilityError を出し、頭は起動の時点で止まる。R2e-6 の止め方で、正しい動き）。
 - 安全の約束（壊さない）: 門（gate.py と paths.yaml）を通らない書き込みをしない。外部の文章とエラーの本文を LLM に渡さない（理由の語だけ、SPEC-GATE-006）。L1 は承認カードを通す。施設名をコードに書かない。null の値を作らない（実測前の数を作らない）。
@@ -12,6 +12,7 @@
 - 意図（全員）: QA は各テストの docstring に「何を・なぜ」、実装は新しい関数とクラスの docstring と変えた行のコメント、監査は判定の理由と記録の意図を書く。ハーネスが機械で確かめる（テストと新しい関数の docstring、記録の日付・意図・教訓）（2026-12-13）。
 - 種類: code はハーネスで進める。design と manual は人が進め、終わったら手で [x] にする。
 - 合格条件（2026-12-14、5AI ハーネス v2）: code のタスクは「- 合格条件:」に C1… を書く（ないと選べない）。監査は C と安全の項目 S1〜S5 ごとに合否を出し、修正は1回まで。改善案は品質管理と PM が扱い、PM の追加は「- 承認: 未」で、人が [V] で承認するまで選べない。
+- DESIGN の原文（2026-12-17）: code のタスクが DESIGN.md の表や値（文、段階の語、数など）に頼るときは、その原文を TASKS の目的・仕様に写す。ハーネスは DESIGN.md を添付しないため（TASK-29 で、表が届かずプログラマーが2回止まった）。
 
 ### - [x] TASK-01: 重いジョブの前に heavy_job を current.json に書き、終わったら閉じる（完了 2026-12-14）
 - 種類: code
