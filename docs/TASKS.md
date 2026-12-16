@@ -309,7 +309,8 @@
   - C2: `head.py` または読み手の修正が必要な場合、テストで確かめられる合格条件つきの `code` タスクが作成できる状態になる。
 - もとの案: `20261214-224329_audit_TASK-14.md`、`20261214-224511_quality.md`
 
-### - [ ] TASK-18: 3点報告およびツール結果に出す理由語の出所制限と未登録語の扱いを決める
+### - [x] TASK-18: 3点報告およびツール結果に出す理由語の出所制限と未登録語の扱いを決める（閉じた 2026-12-16）
+- 閉じた（2026-12-16）: DESIGN v0.20 追記に書いた。外部の値が理由の語に入る道は今はない（task18_dump1・2）。tools_comfy.py の str(e) の3か所は決まった語の集合で閉じ、comfy_generate が返す語はすべて報告の表に載せる（TASK-29）。表にない語は TASK-03 C3 のまま。LLM へのツール結果は今のまま。head.py の llm_error のログの repr(e) は TASK-30。
 - まとめ（2026-12-16、振り分けは 2026-12-15）: TASK-20（理由の語の表の照合）をまとめた。分かったこと（r2d_break_dump3）: GPU_REPORT_LINES にある語は llm_unload_failed・comfy_not_running・comfy_not_png の3つだけ。tools_comfy.py の comfy_generate は 253・269 行目で ValueError の本文（str(e)）をそのまま理由の語にしている（例外の本文が error に入る道。何が ValueError を出すかは未確認）。決めるときは、comfy_generate が返す語をすべて表に載せるか、表にない語を固定の語に丸めるかを一緒に決める。R2 のうちにやる。
 - 承認: 済 2026-12-15
 - 種類: design
@@ -501,3 +502,57 @@
   - C2: C1 で `initial(B)` が完了した後に新しく発生した一斉配信イベント（発言や承認、滞在通知など）は、体 A と体 B の両方に状態確定順どおり届くこと。
   - C3: 既存の単発・並行の承認応答、滞在通知順序（TASK-26）、送信一時停止中の新規接続（TASK-27）のテストが引き続きすべて通ること。
 - もとの案: `20261215-222638_quality.md`、`20261215-222545_audit_TASK-27.md`（登録〜初期化間の配信除外確認と統合）
+
+### - [ ] TASK-29: 理由の語を出所で閉じ、comfy_generate の語をすべて報告の表に載せる
+- 承認: 済 2026-12-16
+- 種類: code
+- 優先度: 高
+- 重大度: 大
+- 困ること: tools_comfy.py の str(e) の3か所は、try の中に別の処理が足されると、その例外の本文が理由の語として LLM・報告・ログに出る形になっている。また、DESIGN v0.16 追記の段階の表が head.py に入っておらず、no_out_dir などが unknown に、comfy_status_500 などが external_error になって、利用者に具体的な次の手が出ない。
+- 起きる道筋: `_clean_text`・`load_workflow`・`_clean_query` の中で、決まった語でない本文の ValueError が出ると、そのまま error に入る。SAFE_ERROR は英字と _ だけの本文を通すので、報告にもそのまま出る。
+- 目的・仕様:
+  - DESIGN.md v0.20 追記（2026-12-16）のとおり。
+  - tools_comfy.py: str(e) の3か所を、その場所で出しうる決まった語の集合と照らす形に直す。集合は、161 行目（検索）が bad_query・query_too_long、253 行目（prompt と negative）が bad_prompt・empty_prompt・prompt_too_long、269 行目（ワークフロー）が bad_workflow。集合にない値なら、その場所の既定の語（bad_query、bad_prompt、bad_workflow）を返す。例外の本文は返さない。今返している語は変えない。
+  - head.py: GPU_REPORT_STAGES と GPU_REPORT_LINES に、comfy_generate が返す語をすべて載せる。段階と文は DESIGN v0.20 追記の表のとおり。今ある3つの語（llm_unload_failed、comfy_not_running、comfy_not_png）の文と段階は変えない。
+  - comfy_status_ に3桁の数字が付く語は、報告（`_gpu_report`）の中だけで1つの語として扱い、段階 comfy_sent、文は「ComfyUI で描けませんでした」「もう一度試す」にする。SAFE_ERROR そのものは変えない（`_call_tool`・`_execute`・`_finish_background`・`_offer_install` でも使っているため）。
+  - 表にない語の扱い（「うまくいきませんでした（語）」と「もう一度試す」）と、LLM へのツール結果は今のまま。
+  - テストの作り方（テスターとプログラマーの共通の約束）: 決まった語でない本文の例外は、tools_comfy モジュールの `_clean_text`・`load_workflow`・`_clean_query` を差し替えて、ValueError("TASKEIGHTEEN_PRIVATE_TOKEN") を出させて作る（英字と _ だけにして SAFE_ERROR を通る形にする。数字を入れると今の頭が external_error に丸めて道が隠れるため）。理由の語ごとの報告は、手本テストの `_return_reason` の形で作る。status 500 は、手本テストの偽の接続で /prompt に status 500 を返して作る。
+  - 見張りのテスト: tools_comfy.py と comfy_client.py を ast で読み、GenerateTool.run が返す "error" の文字列、`_clean_text` と `load_workflow` の ValueError の語、comfy_client の ComfyError(...) の語に comfy_ を付けたもの（"status_%d" は comfy_status_500 で代表させる）を集める。集めた語ごとに `_return_reason` の形で報告を出させて確かめる。
+  - 範囲外: head.py の llm_error のログ（TASK-30）、facilities.py の FacilityError の文、gpu_job でないツール（ダウンロード系）の語。監査はこれらを否の理由にせず「次のタスク:」に書く。
+  - 意図（2026-12-16）: 外部の値が入る道は今はないが、出所（ツール）で閉じておけば、あとで処理を足しても本文が出ない。表を埋めて見張りのテストを置けば、語を足したのに表に載せ忘れることを防げる（DESIGN v0.16 の表が実装に入っていなかった）。表にない語を固定の語に丸める案は、TASK-03 C3 の既存テストと食い違い、出所で閉じれば要らないので取らなかった。
+- 対象ファイル:
+  - `companion/tools_comfy.py`
+  - `companion/head.py`
+- 手本テスト: `companion/tests/test_task03_gpu_report.py`
+- 完了条件:
+  - 各合格条件に、直す前のコードで落ちるテストがあり、直したあと全テストが OK（基準 393＋新しい本数）。既存のテスト（test_r2c3b2 の語のテスト、test_task03_gpu_report の C3、test_tools_comfy の external_error）は書き換えずに通る。
+  - tools_comfy.py と head.py の変更は合わせて小さく保つ（目安 80 行以内。人が読んで確かめられる大きさにするため）。
+- 合格条件:
+  - C1: `_clean_text` が決まった語でない本文の ValueError（TASKEIGHTEEN_PRIVATE_TOKEN）を出したとき、comfy_generate の返り値は error=bad_prompt で、本文は返り値・報告・ログ（jsonl）・LLM へのメッセージのどこにも入らない。`load_workflow` なら error=bad_workflow、`_clean_query` なら comfy_search_models の返り値が error=bad_query で、同じく本文が入らない。
+  - C2: comfy_generate が表の語を返したとき、報告の stage が DESIGN v0.20 追記の表のとおりになる（例: no_out_dir・bad_prompt・bad_workflow は llm_released、save_failed は image_received、comfy_timeout は comfy_sent）。
+  - C3: 表の語の報告の text と next が表の文と同じになり、フォールバックの文（「うまくいきませんでした（語）」）にならない。今ある3つの語の text・next・stage は直す前と同じ。
+  - C4: 偽の接続で ComfyUI が status 500 を返したとき、報告は error=comfy_status_500・stage=comfy_sent で external_error にならず、text と next は「ComfyUI で描けませんでした」「もう一度試す」。LLM へのツール結果の error は comfy_status_500 のまま。
+  - C5: 見張りのテストで集めた語のどれでも、報告がフォールバックの文にならず、stage が unknown にならない。
+
+### - [ ] TASK-30: LLM の呼び出しの失敗のログに例外の本文を残さず、型の名前だけにする
+- 承認: 済 2026-12-16
+- 種類: code
+- 優先度: 中
+- 重大度: 中
+- 困ること: head.py の `_run_turn` は、LLM の呼び出しが例外を出すと、ログ（jsonl）の llm_error 行に repr(e) を書く。requests の例外の repr には接続先の URL やライブラリの文が入り、共通前提「例外の本文は捨て、型の名前だけを使う」に反する。
+- 起きる道筋: Ollama が止まっている、または応答が壊れていて、OllamaLLM.chat が requests の例外か RuntimeError を出すと、その本文がログに残る。
+- 目的・仕様:
+  - head.py 347 行目の llm_error のログの error を、repr(e) から type(e).__name__ に変える。ログの項目（model と error）と、利用者に出す say（kind=error、「(LLM error) 型の名前」）は変えない。
+  - TASK-22（server.py の head_error）と同じ形にする。
+  - テストの作り方: chat が例外を出す偽の LLM を Head に渡す（MockLLM と同じ chat(messages, tools) の形）。ログは一時フォルダーの jsonl を読む。
+  - 範囲外: llm.py の例外の作り方、facilities.py の FacilityError の文。監査はこれらを否の理由にせず「次のタスク:」に書く。
+  - 意図（2026-12-16）: TASK-18 のダンプ（task18_dump1）で見つけた。ログは LLM に渡らないが、ログの決まりも「型の名前だけ」にそろえる。
+- 対象ファイル:
+  - `companion/head.py`
+- 手本テスト: `companion/tests/test_task03_gpu_report.py`
+- 完了条件:
+  - 各合格条件に、直す前のコードで落ちるテストがあり、直したあと全テストが OK（基準 393＋新しい本数）。
+  - head.py の変更は小さく保つ（目安 10 行以内。人が読んで確かめられる大きさにするため）。
+- 合格条件:
+  - C1: LLM の chat が本文に秘密のマーカー（TASKTHIRTY_PRIVATE_MARKER）を含む RuntimeError を出したとき、頭は落ちず、ログ（jsonl）の llm_error 行の error が RuntimeError だけになり、マーカーはログのどこにも入らない。
+  - C2: chat が requests.exceptions.ConnectionError（本文に http://127.0.0.1:11435/api/chat とマーカーを含む）を出したときも、llm_error 行の error は ConnectionError だけで、URL とマーカーはログ・返されるイベント・LLM へのメッセージのどこにも入らない。

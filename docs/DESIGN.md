@@ -1,6 +1,6 @@
 # DESIGN — デスクトップAIコンパニオン 設計の地図
 
-- 版：v0.19（2026-12-16）
+- 版：v0.20（2026-12-16）
 - 位置づけ：ARCH-001 の代わり。各文書の役割、構成の判断、仕様と実機のずれの裁定、進め方をまとめる。
 - 原則：詳細は各 SPEC に書く。DESIGN は書き写さず、参照だけする。食い違いがあれば、この文書の §5 の裁定を正とする。
 
@@ -10,7 +10,7 @@
 
 | 文書 | 場所 | 役割 | 状態 |
 |---|---|---|---|
-| DESIGN.md | docs\ | 地図・裁定（この文書） | v0.19 |
+| DESIGN.md | docs\ | 地図・裁定（この文書） | v0.20 |
 | STATUS.md | docs\ | 今どこまで進んだか（短く） | R1 で作成。段階ごとに更新 |
 | SPEC-BASE-001 | docs\specs\ | 基盤（ドライブ・権限・置き場所・容量） | v1.0。§5 のずれを反映して v1.1 にする |
 | SPEC-AGENT-002 | docs\specs\ | 頭（会話ループ・ツール・門・ジョブ） | v2.3（門の節を実装に合わせた、`<now>`）。v1.0・v2.0・v2.1・v2.2 は archive\ |
@@ -151,6 +151,7 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 | v0.17 | 2026-12-15 | 末尾に「v0.17 追記」（滞在の3レベル、TASK-04）を足した |
 | v0.18 | 2026-12-16 | 末尾に「v0.18 追記」（R2d の区切りの見直し。TASK-08・10・11・13・16 の決め）を足した |
 | v0.19 | 2026-12-16 | 末尾に「v0.19 追記」（VRAM の実測と free_model_api、TASK-05）を足した |
+| v0.20 | 2026-12-16 | 末尾に「v0.20 追記」（理由の語の出所と報告の表、TASK-18）を足した |
 
 ## v0.6 追記（2026-12-10）R2c-3c-6 隔離フォルダーの片付け
 - 隔離フォルダー（B:\quarantine）の削除は L1。消せるのは頭が自分で作った名前（civitai_<版番号>.safetensors）だけで、current.json で installed になり、checkpoints に同じ大きさのコピーがあるときだけ（comfy_clean_quarantine、LLM の引数なし）。
@@ -197,3 +198,21 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 - LLM を載せたまま生成すると、全体が 23.8GB / 24.6GB まで上がり、ComfyUI はモデルを載せきれなかった。生成の前に LLM を降ろす今の作り（SPEC-VRAM-001）を続ける。
 - 頭からの1枚の生成では、ComfyUI のピークは約 9.9GB、LLM（glm-4.7-flash）は約 18.9GB。2つを同時には載せない。
 - E（VRoid Studio と同時）はまだ測っていない（3D・2D のソフトが未導入）。VRoid Studio を AgentUser に入れてから測る（TASK-17）。
+
+## v0.20 追記（2026-12-16）理由の語の出所と報告の表（TASK-18、TASK-20 をまとめた）
+- 確かめたこと（task18_dump1・2、2026-12-16）: comfy_generate が返す理由の語は、どれも自分のコードに書いた決まった語だった（ツールの中の語、comfy_client の ComfyError の語に comfy_ を付けたもの、頭が作る llm_unload_failed と例外の型の名前）。ComfyUI や外部の文が理由の語に入る道は、今はない。ただし tools_comfy.py の str(e) の3か所（161・253・269 行目）は、try の中に別の処理を足すと、その例外の本文がそのまま理由の語になる形になっている。
+- 決め1（出所で閉じる）: str(e) の3か所は、その場所で出しうる決まった語の集合と照らし、集合にない値はその場所の既定の語（161 行目 bad_query、253 行目 bad_prompt、269 行目 bad_workflow）にする。今返している語は変えない。
+- 決め2（表を埋める）: comfy_generate が返す語をすべて頭の報告の表（GPU_REPORT_STAGES と GPU_REPORT_LINES）に載せる。v0.16 追記の段階の語の表は実装に入っていなかった（3語だけ）ので、ここで載せる。v0.16 の表に bad_prompt・empty_prompt・prompt_too_long・bad_workflow を llm_released として足す。comfy_status_ に3桁の数字が付く語（comfy_client の status_%d から）は、報告の中だけで1つの語として扱い（段階 comfy_sent）、external_error にしない。SAFE_ERROR そのものは変えない（ほかの所でも使っているため）。
+- 決め3（表にない語）: 今のまま（TASK-03 C3。「うまくいきませんでした（語）」と「もう一度試す」）。gpu_job のツールは表に載った語だけを返すことを決まりにし、見張りのテストで確かめる。決め1と2のあとで表にない語になるのは、頭が作る例外の型の名前だけ。固定の語に丸める案は取らなかった（出所で閉じれば外部の値は来ない。TASK-03 C3 の既存テストとも食い違う）。
+- 決め4（LLM へのツール結果）: 今のまま。頭が external_error に丸めるのは、今と同じく external の印のあるツールだけ（comfy_generate は external ではない）。
+- 報告の表（段階、text、next）:
+  - llm_unload_failed・comfy_not_running・comfy_not_png: 今の文と段階のまま。
+  - bad_prompt・empty_prompt・prompt_too_long（llm_released）: 「描くものの書き方をうまく読めませんでした」、「描くものを短く言い直す」。
+  - bad_shape（llm_released）: 「絵の形の指定を読めませんでした」、「縦長・横長・正方形から選ぶ」。
+  - unknown_model（llm_released）: 「そのモデルが見つかりませんでした」、「入っているモデルから選ぶ」。
+  - no_out_dir・list_failed・bad_workflow・out_dir_failed・out_dir_link（llm_released）: 「描く準備ができませんでした」、「頭の設定を確かめる」。
+  - comfy_timeout（comfy_sent）: 「時間内に描き終わりませんでした」、「少し待ってからもう一度試す」。
+  - comfy_network・comfy_too_big・comfy_rejected・comfy_status_<3桁>・comfy_not_json・comfy_bad_json・comfy_no_prompt_id・comfy_node_errors・comfy_generation_failed・comfy_no_image（comfy_sent）: 「ComfyUI で描けませんでした」、「もう一度試す」。
+  - save_failed（image_received）: 「描けましたが、保存できませんでした」、「保存先の空きを確かめる」。
+- 段階の注: comfy_timeout は接続の時点の時間切れでも comfy_sent になる（comfy_client は区別しない）。
+- 作るのは TASK-29。範囲の外で見つけた head.py の llm_error のログの repr(e)（例外の本文と接続先がログに入る）は TASK-30 にした。facilities.py の FacilityError の文は、起動を止めるときのコンソールにだけ出て、LLM にもログにも入らないので、今は扱わない。

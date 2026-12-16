@@ -1,14 +1,14 @@
 # STATUS - デスクトップAIコンパニオン
 
 - 最終更新: 2026-12-16
-- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c・R2e 済み。R2d で作るもの（heavy_job の記録、失敗の3点報告、滞在の3レベル）、区切りの見直し（2026-12-16）、VRAM の実測 TASK-05（2026-12-16。/free で ComfyUI が約 6.6GB 手放すことを確かめた。free_model_api は読む所を作るまで null のまま）は済み。ハーネスで選べる code タスクはない。残りは人が進める TASK-17（4面図。3D・2D のソフトは未導入で、AgentUser に入れるところから）→ TASK-06（帰還の演出。最初の返事 17.8 秒の実測あり）と、理由の語の TASK-18（R2 のうちに）。進め方は 5AI ハーネス v2（docs\TASKS.md、ai_harness.bat）
+- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c・R2e 済み。R2d で作るもの（heavy_job の記録、失敗の3点報告、滞在の3レベル）、区切りの見直し（2026-12-16）、VRAM の実測 TASK-05（2026-12-16。/free で ComfyUI が約 6.6GB 手放すことを確かめた。free_model_api は読む所を作るまで null のまま）は済み。TASK-18（理由の語）は決めた（2026-12-16、DESIGN v0.20）。ハーネスで選べる code タスクは TASK-29（理由の語を出所で閉じ、報告の表を埋める）と TASK-30（LLM エラーのログを型の名前だけにする）。残りは人が進める TASK-17（4面図。3D・2D のソフトは未導入で、AgentUser に入れるところから）→ TASK-06（帰還の演出。最初の返事 17.8 秒の実測あり）。進め方は 5AI ハーネス v2（docs\TASKS.md、ai_harness.bat）
 - コードの最終変更: TASK-27（2026-12-15、テスト 393）。そのあとは文書とハーネスだけ。コミット番号は git log で見る
 - コミット（R1〜R2b）: R1a 29110cc、R1b 81ed817、R1c 14678e1、R1d cc61a1a、R2a c3b09f0（system プロンプトの日本語化、say のログ）、R2a-2 5ff1b97（読み込み時間）、R2b 52e816a（SPEC-AGENT-002 v2.1）、R2b-2（文書の片付け）。R2c 以降のコミットは各節に書く
 - 読み方: 冒頭の2節（この節と「次のチャットへ」）は今の状態に合わせて直す。下の日付つきの節は日付順（下ほど新しい）で、テストの本数や文書の版はその節を書いた時点のもの
 
 ## 次のチャットへ
 
-- 読む順番: docs\HANDOFF-20261215_R2d区切り.md（最新の現在地）→ docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§32 → DESIGN.md v0.19 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
+- 読む順番: docs\HANDOFF-20261216_TASK05完了.md（最新の現在地）→ docs\HANDOFF-20261215_R2d区切り.md→ docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§32 → DESIGN.md v0.20 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
 - やりとりの決まりは HANDOFF-20261207 §0 と HANDOFF-20261210 §25〜§32 の「作業の約束」のとおり。追加: クリップボード方式では「コピーしたら PowerShell には貼らずに go だけ入力」と案内する。PowerShell 5.1 では -LiteralPath と -Include を一緒に使わない（-Include が効かない）
 - テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。393本 OK が基準（TASK-27、2026-12-15）。PowerShell から結果を取り込むときは cmd.exe /c の中で 2>&1 をまとめる
 - テストの約束（全部のテスト）: 新しいテストは直す前のコードで落ちることを先に確かめる（落ちなければテストのほうを直す）。既存のテストを通すためにテストを書き換えない（変えるなら理由を先に説明する）。「全部通った」は壊していない確認で、新しい動きの確認ではない。実際に渡るもの（LLM へのメッセージ、ファイル、イベント）を見て確かめる。合格の本数は前の結果から引き継がず毎回足し算で出す（読み込めないテストファイルは中が何本でも1件と数えられる）
@@ -690,3 +690,12 @@
 - 測っていないもの: E（VRoid Studio と同時）。3D・2D のソフトがまだ何も入っていないため。VRoid Studio を AgentUser に入れてから測る（TASK-17）。
 - テスト: 393 本（companion は変更なし）
 - 教訓: ComfyUI の画面から直接生成しない（足りない部品のダウンロードを促される。モデルの取り込みは L1 の承認カードを通す決まり）。直接送るときは /prompt に companion\workflows\sdxl_txt2img.json を送る。/free の効き目を測るときは LLM を先に降ろす（載せたままだと ComfyUI がモデルを載せきれず、比べられない）。測定の手順はキーを押させる形にせず、1本のスクリプトで順に進める。手順を書く前に、使う道具が入っているか、どのユーザーでどこに置くかを STATUS と HANDOFF で確かめる（VRoid Studio が入っている前提で手順を書いてしまった）。書き込みスクリプトは、値を変えるファイルを読む既存テストを先に探す（1回目は test_facilities の test_real_folder が実物の workshop.yaml の null を確かめていて止まり、元に戻した）。
+
+## 2026-12-16 理由の語の決め（TASK-18）
+- 日付: 2026-12-16
+- 意図: 3点報告と LLM へのツール結果に、外部の値や例外の本文が理由の語として出る道があるかを確かめ、表にない語の扱いを決める（TASK-18。TASK-20 をまとめた）。
+- 確かめたこと（results\task18_dump1_20261216-211759.txt、results\task18_dump2_20261216-211933.txt）: comfy_generate が返す語はどれも自分のコードの決まった語で、外部の値が入る道は今はない。tools_comfy.py の str(e) の3か所（161・253・269 行目）は、try の中に処理を足すと本文がそのまま出る形。head.py の報告の表は3語だけで、DESIGN v0.16 追記の段階の表が入っていなかった（no_out_dir などが unknown、comfy_status_500 などが external_error になる）。comfy_generate は external の印がないので、LLM へのツール結果には comfy_status_500 がそのまま渡る。
+- 決めたこと: DESIGN v0.20 追記。出所で閉じる、表を埋める、表にない語は TASK-03 C3 のまま、LLM へのツール結果は今のまま。
+- 足したタスク: TASK-29（code。理由の語を出所で閉じ、報告の表を埋める）、TASK-30（code。head.py の llm_error のログの repr(e) を型の名前にする。ダンプで見つけた）。どちらも承認済み（2026-12-16）。
+- テスト: 393 本（companion は変更なし）
+- 教訓: 同じ名前の関数がいくつもあるファイル（tools_comfy.py の run）を、ダンプで名前の重なりを除いて出すと、目当ての関数が出ない（1回目で comfy_generate が出なかった）。関数は行の範囲かクラスごとに出す。DESIGN に書いた表は、実装と突き合わせるテストがないとずれる（v0.16 の段階の表）。
