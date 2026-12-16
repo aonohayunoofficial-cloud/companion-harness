@@ -706,3 +706,10 @@
 - やったこと: `companion/head.py` の `llm_error` ログ出力で `error=repr(e)` を `error=type(e).__name__` に変更し、`RuntimeError` および `requests.exceptions.ConnectionError` 発生時にログ・返却イベント・後続ターンの LLM 入力へ例外本文や URL が漏れないことを確かめる単体テスト（`companion/tests/test_task30_llm_error.py`）を 2 本追加した。
 - テスト: 393 + 2 = 395 本（全テスト OK）
 - 教訓: 例外処理のテストでは失敗した直後のログや返却イベントだけでなく、次のターンまで進めて LLM に実際に渡る履歴（`messages`）を `deepcopy` で記録・検査することで、状態や履歴経由での例外本文の混入も確実に防げる。
+
+## 2026-12-17 TASK-29 理由の語を出所で閉じ、comfy_generate の語をすべて報告の表に載せる
+- 日付: 2026-12-17
+- 意図: `tools_comfy.py` の `str(e)` の3か所で将来例外が増えたときに例外本文が理由の語として漏れるのを防ぐとともに、`DESIGN.md` v0.20 追記の表を `head.py` に反映して `comfy_generate` のすべての失敗理由で具体的な段階と次の手を利用者へ案内できるようにするため。
+- やったこと: `companion/tools_comfy.py` に `_origin_reason` と箇所ごとの許可語集合（`QUERY_REASONS`・`PROMPT_REASONS`・`WORKFLOW_REASONS`）を追加して未登録の例外本文を既定語に丸め、`companion/head.py` の `GPU_REPORT_STAGES`・`GPU_REPORT_LINES` と `_gpu_report` に v0.20 の全理由語および `comfy_status_` 3桁対応を追加し、AST による見張りテストを含む単体テスト（`companion/tests/test_task29_comfy_reasons.py`）を 5 本追加した。
+- テスト: 395 + 5 = 400 本（全テスト OK）
+- 教訓: 理由の語を増やす箇所と利用者向けの報告表が別ファイルに分かれている場合、ソースコードを AST で走査して返りうる理由語を集める見張りテストを置き、かつ期待値を本体の辞書ではなく `DESIGN.md` の表から直接読み取る形にしておくと、実装側の載せ忘れや転記ミスを二重に防げる。

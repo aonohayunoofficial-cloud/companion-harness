@@ -53,6 +53,28 @@ GPU_REPORT_LINES = {
     "comfy_not_running": ("ComfyUI が動いていませんでした", "ComfyUI を起動してからもう一度試す"),
     "comfy_not_png": ("できあがったものが画像ではありませんでした", "もう一度試す"),
 }
+# TASK-29 (DESIGN v0.20 追記): every reason word comfy_generate returns gets its stage and fixed
+# lines, so no word falls to "unknown" or to the fallback line. The three words above stay as they are.
+COMFY_STATUS = re.compile(r"comfy_status_[0-9]{3}")  # TASK-29: HTTP status words, one table row
+COMFY_STATUS_ROW = "comfy_status_<3桁>"  # TASK-29: table key no tool word can equal (has <>)
+_PREP_LINES = ("描く準備ができませんでした", "頭の設定を確かめる")  # TASK-29: shared row in v0.20
+_COMFY_LINES = ("ComfyUI で描けませんでした", "もう一度試す")  # TASK-29: shared row in v0.20
+_V020_ROWS = {  # TASK-29: reason word -> (stage, text, next), copied from DESIGN v0.20 追記
+    **{w: ("llm_released", "描くものの書き方をうまく読めませんでした", "描くものを短く言い直す")
+       for w in ("bad_prompt", "empty_prompt", "prompt_too_long")},
+    "bad_shape": ("llm_released", "絵の形の指定を読めませんでした", "縦長・横長・正方形から選ぶ"),
+    "unknown_model": ("llm_released", "そのモデルが見つかりませんでした", "入っているモデルから選ぶ"),
+    **{w: ("llm_released",) + _PREP_LINES
+       for w in ("no_out_dir", "list_failed", "bad_workflow", "out_dir_failed", "out_dir_link")},
+    "comfy_timeout": ("comfy_sent", "時間内に描き終わりませんでした", "少し待ってからもう一度試す"),
+    **{"comfy_" + w: ("comfy_sent",) + _COMFY_LINES
+       for w in ("network", "too_big", "rejected", "not_json", "bad_json", "no_prompt_id",
+                 "node_errors", "generation_failed", "no_image")},
+    COMFY_STATUS_ROW: ("comfy_sent",) + _COMFY_LINES,
+    "save_failed": ("image_received", "描けましたが、保存できませんでした", "保存先の空きを確かめる"),
+}
+GPU_REPORT_STAGES.update({w: row[0] for w, row in _V020_ROWS.items()})  # TASK-29: add, never replace
+GPU_REPORT_LINES.update({w: row[1:] for w, row in _V020_ROWS.items()})  # TASK-29: add, never replace
 
 
 def load_config(path: str) -> dict:
@@ -263,12 +285,16 @@ class Head:
         """TASK-03 (DESIGN v0.16 追記): one say kind=report for a failed gpu_job. Every field comes
         from the reason word and fixed tables, never from the LLM or the tool's message text
         (SPEC-GATE-006). A word that is not a plain reason word becomes "external_error", so no
-        path or outside text can get into the report or its log line."""
+        path or outside text can get into the report or its log line.
+        TASK-29 (DESIGN v0.20 追記): comfy_status_ with exactly 3 digits is one word here only and
+        uses the COMFY_STATUS_ROW line; SAFE_ERROR itself is not changed (other callers use it)."""
         err = str(error)
-        if not SAFE_ERROR.fullmatch(err):  # only plain reason words or type names may pass
+        status = COMFY_STATUS.fullmatch(err) is not None  # TASK-29: 3-digit HTTP status from ComfyUI
+        if not status and not SAFE_ERROR.fullmatch(err):  # only plain reason words or type names may pass
             err = "external_error"
-        text, nxt = GPU_REPORT_LINES.get(err, ("うまくいきませんでした（" + err + "）", "もう一度試す"))
-        stage = GPU_REPORT_STAGES.get(err) or ("comfy_sent" if err.startswith("comfy_") else "unknown")
+        key = COMFY_STATUS_ROW if status else err  # TASK-29: every status shares one table row
+        text, nxt = GPU_REPORT_LINES.get(key, ("うまくいきませんでした（" + err + "）", "もう一度試す"))
+        stage = GPU_REPORT_STAGES.get(key) or ("comfy_sent" if err.startswith("comfy_") else "unknown")
         return self.say(text=text, kind="report", stage=stage, error=err, next=nxt)
 
     def _load_or_migrate(self) -> dict:

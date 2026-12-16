@@ -103,6 +103,22 @@ def _clean_query(q):
     return s
 
 
+# TASK-29: the fixed reason words each origin may give. Anything else becomes the origin's default.
+QUERY_REASONS = frozenset({"bad_query", "query_too_long"})  # TASK-29: from _clean_query
+PROMPT_REASONS = frozenset({"bad_prompt", "empty_prompt", "prompt_too_long"})  # TASK-29: from _clean_text
+WORKFLOW_REASONS = frozenset({"bad_workflow"})  # TASK-29: from load_workflow
+
+
+def _origin_reason(e, allowed, default):
+    """TASK-29: close the reason word at its origin. A ValueError caught around a validator may
+    one day come from other code added inside the try, so its message is only compared with the
+    fixed words of that place and is never returned as it is. A word not in the set becomes the
+    place's default word, so no exception text reaches the result, the report, the log or the LLM
+    (SPEC-GATE-006)."""
+    word = str(e)  # TASK-29: used only for the comparison below; dropped when not a fixed word
+    return word if word in allowed else default
+
+
 class SearchTool:
     def __init__(self, cfg, fetch=None):
         c = cfg.get("comfy") or {}
@@ -157,8 +173,8 @@ class SearchTool:
             return {"result": "error", "error": "bad_base"}
         try:
             q = _clean_query(args.get("query"))
-        except ValueError as e:
-            return {"result": "error", "error": str(e)}
+        except ValueError as e:  # TASK-29: only bad_query / query_too_long may leave here
+            return {"result": "error", "error": _origin_reason(e, QUERY_REASONS, "bad_query")}
         params = [("types", "Checkpoint"), ("baseModels", BASES[base]), ("nsfw", "true"),
                   ("sort", "Most Downloaded"), ("limit", "20")]
         if q:
@@ -249,8 +265,8 @@ class GenerateTool:
         try:
             prompt = _clean_text(args.get("prompt"), MAX_PROMPT, True)
             negative = _clean_text(args.get("negative"), MAX_NEGATIVE, False)
-        except ValueError as e:
-            return {"result": "error", "error": str(e)}
+        except ValueError as e:  # TASK-29: only the prompt words may leave here
+            return {"result": "error", "error": _origin_reason(e, PROMPT_REASONS, "bad_prompt")}
         shape = args.get("shape") or "portrait"
         if not isinstance(shape, str) or shape not in SHAPES:
             return {"result": "error", "error": "bad_shape"}
@@ -265,8 +281,8 @@ class GenerateTool:
             return {"result": "error", "error": "unknown_model"}
         try:
             graph = load_workflow(self.workflow)
-        except ValueError as e:
-            return {"result": "error", "error": str(e)}
+        except ValueError as e:  # TASK-29: only bad_workflow may leave here
+            return {"result": "error", "error": _origin_reason(e, WORKFLOW_REASONS, "bad_workflow")}
         seed = secrets.randbelow(2 ** 31)
         w, h = SHAPES[shape]
         graph["3"]["inputs"]["seed"] = seed
