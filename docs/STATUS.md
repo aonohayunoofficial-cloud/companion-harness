@@ -743,3 +743,14 @@
 - 気になること: E5 の LLM の size_vram 19,758 は 12-16 の 18,896 より約 860 多い。読み込み方の違い（今回は /api/generate にモデル名だけ、12-16 は頭の会話）の可能性があるが、確かめていない。VRoid で大きいモデルや高い解像度のテクスチャを扱うと増える可能性があり、残り 1.2GB は余裕が小さい。
 - 決めたこと: なし（free_model_api などは変えない）。
 - テスト: 400 本（companion は変更なし）
+
+## 2026-12-19 TASK-17 の方向（4面図から 3D の VRM へ）
+
+- 日付: 2026-12-19
+- 意図: 4面図の作り方を決める前に、何に使うかを決める。ユーザーの答え: 3D 化して VRM を作る。Hunyuan3D も使い、Blender でボーンを入れる。VRM はまばたき・口パク・表情まで動かす。
+- 確認（results\handoff17_check0_20261217-031057.txt）: HANDOFF-20261217 §0 の6項目はすべて OK（HEAD 44e23b3、テスト 400、SELFTEST OK tasks=30 selectable=なし）。
+- 分かったこと（results\task17_dump1・2・3）: comfy_generate のシードは毎回 secrets.randbelow（TASK-29 のあとで tools_comfy.py 286 行目）で、LLM からは決められない。形は portrait・landscape・square の3つ。checkpoints に animagine-xl-3.1 がある。ComfyUI 0.47.0 に Hunyuan3D の標準ノードがあり、custom nodes なしで形を作れる見込み。Hunyuan3D のモデル、nvcc、cl はない。元の単独案（Hunyuan3D_to_VRM 使用仕様書 v0.1）は workspace の中に見つからなかった。テクスチャを焼き付けるノード（nodes_mesh_postprocess.py）と models\background_removal\ があるが、使えるかは確かめていない。
+- 決め: TASKS の TASK-17 の「決め（2026-12-19）」のとおり（ピロットのあとで確定し、DESIGN に書く）。
+- 教訓1: PowerShell のコンソールに try/catch/finally を貼ると、catch の閉じかっこで文が終わったとみなされ、finally が単独のコマンドになって止まる（2026-12-17）。貼るスクリプトは全体を & { } で囲み、} catch { と } finally { を同じ行に書く。
+- 教訓2: 作り方を考える前に、使いみち（何の入力にするか）を聞く。最初に「VRoid のモデルを撮って4面図にする」案を出したが、作りたいのはモデルそのもので、順番が逆だった。
+- 次: ピロット1（animagine-xl-3.1 で横長のシートを描き、向きがそろうかを見る）。

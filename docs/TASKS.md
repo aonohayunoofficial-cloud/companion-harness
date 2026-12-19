@@ -168,6 +168,15 @@
 ### - [ ] TASK-17: 4面図（キャラの turnaround）を作れるようにする方法を決める
 - 前提（2026-12-16）: 3D・2D のソフト（VRoid Studio、Blender、画像編集など）はまだ何も入っていない。VRoid Studio は AgentUser に入れる（置き場所は A:\ の下にし、paths.yaml に行を足す。Blender の 12-08 の決めと同じ）。入れる手順（置き場所、門の表の行、導入は L2 で手順を確かめながら行う、インストーラーが C:\ にしか入らないなら D1 の既知の例外にするか）もこのタスクで決める。入れたら TASK-05 の E（VRoid Studio と同時の VRAM）を同じ記録スクリプトで測る。
 - 前提（2026-12-17）: VRoid Studio 2.3.0 を A:\VRoidStudio\2.3.0\、Blender 5.3.1（zip 版。設定は blender.exe の隣の portable\ の中）を A:\Blender\blender-5.3.1-windows-x64\ に AgentUser で入れた。winget で一度 C:\ に入ってしまい、消して入れ直した（記録 results\reinstall_3d_20261217-020657.txt、results\launch_clean_20261217-022624.txt）。paths.yaml に BLENDER と VROID_STUDIO（どちらも L1）を足した。A:\ の外に書くのは、VRoid の AppData\LocalLow\pixiv\VRoid Studio と AppData\LocalLow\Unity\pixiv_VRoid Studio（Unity の解析とキャッシュ）、Blender の AppData\Local\Blender Foundation\Blender\Cache（シェーダーと資産の索引のキャッシュ）で、D1 の既知の例外とする（門では許可しない）。VRoid で作ったモデルと VRM の保存先はまだ決めていない（このタスクで決める）。2D のソフトはまだ入っていない。次は TASK-05 の E（VRoid Studio と同時の VRAM）。
+- 前提（2026-12-19）: 4面図の使いみちは、3D 化して VRM を作ること（ユーザー、2026-12-19）。Hunyuan3D で形を作り、Blender でボーンを入れ、VRM で書き出す。VRM は R6 の体として、まばたき・口パク・表情まで動かす。CHAR-004 v1.27 の「並行実験（AI生成VRM）」（783〜789 行目）にあたり、本線（AvatarSample）は止めない。ComfyUI 0.47.0 に Hunyuan3D の標準ノード（comfy_extras\nodes_hunyuan3d.py の Hunyuan3Dv2ConditioningMultiView・EmptyLatentHunyuan3Dv2・VAEDecodeHunyuan3D・VoxelToMesh、nodes_save_3d.py の SaveGLB、nodes_video_model.py の ImageOnlyCheckpointLoader）があり、custom nodes なしで形を作れる見込み（results\task17_dump3_20261219-153245.txt）。Hunyuan3D のモデルはまだない。nvcc と cl はない（Paint を公式リポジトリで組み立てる道は今はない。results\task17_dump2_20261219-152819.txt）。
+- 決め（2026-12-19、ピロットのあとで確定）:
+  - 4面図は Hunyuan3D-2mv の入力（front・left・back。right は任意）にする。
+  - 絵の条件: 全身、腕を体から離した T ポーズか A ポーズ（どちらかはピロットで決める。CHAR-004 823 行目は書き出し前に T ポーズ）、口を閉じた無表情で目は開ける、単色の背景、1体だけ、文字なし、4方向で大きさと高さをそろえる。
+  - 作り方: animagine-xl-3.1 で1枚の横長のシートを描き、決まった処理（LLM ではない）で等分に切り出す。シードは固定できる形にする。SDXL が向きをそろえて描けるかはピロットで確かめる。
+  - 形は ComfyUI の標準ノードで作る。SPEC-3D-001 案 v0.2 の公式 API サーバー（8081）は形の工程では使わない方向で、案は次の版で直す。色（Paint）は後で決める（Blender で4面図を投影する案もある）。
+  - 表情（blink・aa・joy、CHAR-004 845 行目）は、(a) Blender で手で作る、(b) 目と口をテクスチャの切り替えで作る（VRM 1.0 の textureTransformBinds）、(c) 頭だけ VRoid で作る、のどれにするかをピロットで決める。Hunyuan3D の形は一続きのメッシュで、まぶたや口が開く作りにはならないため。
+  - 置き場所は SPEC-3D-001 案 v0.2 §5 のとおり B:\outputs\3d\<名前>\（L0）。人の作業場所は 03_blender と 04_export。HANDOFF-20261217 §3 の「A:\ の下にし、paths.yaml に行を足す」はこれに置き換える。
+- 次（2026-12-19）: 手作業のピロットで1体作る（シート → 切り出し → 形 → Blender でボーン → 表情 → VRM の書き出し）。code のタスクは、ピロットで手順が決まってから足す。注意: Hunyuan3D のモデルを checkpoints に置くと comfy_list_models に出て、LLM が comfy_generate で選べてしまう（code のタスクで扱う）。Hunyuan3D のライセンス（使える地域の除外の報告がある）は、モデルを入れる前に本文で確かめる。VRM Add-on for Blender（Blender 5.3 に対応した版がある）はピロットの途中で入れる。
 - 種類: design
 - 目的・仕様:
   - 2026-12-14 の実機で、VRM の素材の4面図を頼むと4回別々に生成され、毎回違う絵になった。確かめたこと: comfy_generate は1回1枚でシードが毎回ランダム（tools_comfy.py 270 行目 secrets.randbelow）、画像は 832×1216 の縦長、ネガティブプロンプトが空、turnaround のタグがない、シャチが dolphin と訳された（orca が正しい）。
