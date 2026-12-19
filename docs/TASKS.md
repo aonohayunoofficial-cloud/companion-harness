@@ -176,7 +176,9 @@
   - 形は ComfyUI の標準ノードで作る。SPEC-3D-001 案 v0.2 の公式 API サーバー（8081）は形の工程では使わない方向で、案は次の版で直す。色（Paint）は後で決める（Blender で4面図を投影する案もある）。
   - 表情（blink・aa・joy、CHAR-004 845 行目）は、(a) Blender で手で作る、(b) 目と口をテクスチャの切り替えで作る（VRM 1.0 の textureTransformBinds）、(c) 頭だけ VRoid で作る、のどれにするかをピロットで決める。Hunyuan3D の形は一続きのメッシュで、まぶたや口が開く作りにはならないため。
   - 置き場所は SPEC-3D-001 案 v0.2 §5 のとおり B:\outputs\3d\<名前>\（L0）。人の作業場所は 03_blender と 04_export。HANDOFF-20261217 §3 の「A:\ の下にし、paths.yaml に行を足す」はこれに置き換える。
-- 次（2026-12-19）: 手作業のピロットで1体作る（シート → 切り出し → 形 → Blender でボーン → 表情 → VRM の書き出し）。code のタスクは、ピロットで手順が決まってから足す。注意: Hunyuan3D のモデルを checkpoints に置くと comfy_list_models に出て、LLM が comfy_generate で選べてしまう（code のタスクで扱う）。Hunyuan3D のライセンス（使える地域の除外の報告がある）は、モデルを入れる前に本文で確かめる。VRM Add-on for Blender（Blender 5.3 に対応した版がある）はピロットの途中で入れる。
+- 次（2026-12-19、下の「改」で置き換え）: 手作業のピロットで1体作る（シート → 切り出し → 形 → Blender でボーン → 表情 → VRM の書き出し）。code のタスクは、ピロットで手順が決まってから足す。注意: Hunyuan3D のモデルを checkpoints に置くと comfy_list_models に出て、LLM が comfy_generate で選べてしまう（code のタスクで扱う）。Hunyuan3D のライセンス（使える地域の除外の報告がある）は、モデルを入れる前に本文で確かめる。VRM Add-on for Blender（Blender 5.3 に対応した版がある）はピロットの途中で入れる。
+- 決め（2026-12-19、ピロット1の結果）: シートは 1536×640 で左から正面・横・後ろの3体、Aポーズ。1段目に ControlNet OpenPose（xinsir/controlnet-openpose-sdxl-1.0、強さ 0.6、end 0.8）、2段目は x1.5・steps 20・denoise 0.45 で ControlNet なし。骨格の見本はコードで描く（後ろは顔の点なし）。切り出しは3等分。衣装の色と柄はプロンプトで明示する。上の「決め（ピロットのあとで確定）」のうち、シートの描き方はこれで置き換える。
+- 次（2026-12-19 改）: 手作業のピロットはしない。目標は「頭に頼めばできる形」。(1) ピロット2: 切り出した3枚を ComfyUI 標準の Hunyuan3D ノードに入れて GLB ができるか確かめる（Hunyuan3D-2mv は承認してからダウンロード）。(2) code タスク: sdxl_sheet.json と骨格の見本・3等分の切り出し。(3) code タスク: 必要なモデルの一覧から承認カードを出す入口（Hunyuan3D のモデルは comfy_list_models から外す）。(4) code タスク: 形を作るツール（gpu_job）。(5) Blender ヘッドレスでのボーン・表情・VRM 書き出しは別に決める。
 - 種類: design
 - 目的・仕様:
   - 2026-12-14 の実機で、VRM の素材の4面図を頼むと4回別々に生成され、毎回違う絵になった。確かめたこと: comfy_generate は1回1枚でシードが毎回ランダム（tools_comfy.py 270 行目 secrets.randbelow）、画像は 832×1216 の縦長、ネガティブプロンプトが空、turnaround のタグがない、シャチが dolphin と訳された（orca が正しい）。

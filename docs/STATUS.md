@@ -754,3 +754,14 @@
 - 教訓1: PowerShell のコンソールに try/catch/finally を貼ると、catch の閉じかっこで文が終わったとみなされ、finally が単独のコマンドになって止まる（2026-12-17）。貼るスクリプトは全体を & { } で囲み、} catch { と } finally { を同じ行に書く。
 - 教訓2: 作り方を考える前に、使いみち（何の入力にするか）を聞く。最初に「VRoid のモデルを撮って4面図にする」案を出したが、作りたいのはモデルそのもので、順番が逆だった。
 - 次: ピロット1（animagine-xl-3.1 で横長のシートを描き、向きがそろうかを見る）。
+
+## 2026-12-19 TASK-17 ピロット1（4面図シート）
+
+- 目的: 頭が comfy_generate で送るのと同じ形のワークフローを ComfyUI に直接送り、Hunyuan3D-2mv に渡せる向きのそろったシートが描けるか確かめた。モデルは animagine-xl-3.1、1536×640。
+- 試験1〜3（プロンプトだけで並びを指定）: 体の数がシートごとに4〜10でばらつき、正面や後ろが重なって出た。自動判定は試験1が 0/12、試験3が 0/10。タグの言い回し（character turnaround / multiple views）を変えても差はほぼなかった。2段描き（x1.5、denoise 0.45）で顔の線は整った。衣装の色と柄をプロンプトで明示すると、向きごとのずれはほぼ消えた。
+- 試験4（ControlNet OpenPose、骨格の見本をコードで描く）: 自動判定は強さ 0.6 が 5/5、0.9 が 4/5（08 は影が3等分の線を越えた）。体は10枚とも3つ、高さの差は 0.01、1枚 約11秒。向きの順番と衣装の一致はユーザーが目視で確認した。強さ 0.6 に決めた。
+- 落としたモデル: xinsir/controlnet-openpose-sdxl-1.0（版 23f966cd5cfdd3f7729c903e243d87152162d2b7）の diffusion_pytorch_model.safetensors、2,502,139,104 バイト、sha256 b8524e557a7df60d081f5d4a0eb109967d107df217943bf88c2d99b9ebcc06c5、apache-2.0（確認日 2026-12-19）。A:\ComfyUI\ComfyUI\models\controlnet\sdxl_controlnet_openpose_xinsir.safetensors に置いた。承認はユーザーの了承とスクリプトの y の2回。inventory.json にはまだ載せていない（承認カードの code タスクで載せる）。「必要なモデルの一覧」の最初の1件にする。
+- /free: 試験1では /free の後も 8 GB 前後が残ったが、試験2〜4では 1.6〜1.7 GB まで下がり、再現しなかった。
+- スクリプト: scripts/task17_sheet_test*.ps1（試験用。頭のコードではない）。結果は results\task17_sheet*_*.txt、画像は B:\outputs\3d\sheet_test*_*\。
+- 教訓: プロンプトだけでは、体の数・並び・向きの順番は決められない。構図はプロンプトの外（ControlNet など）で固定する。
+- 教訓: PowerShell 5.1 の Invoke-RestMethod は JSON の配列を1つのまとまりとして返すので、@(...) で囲んでも1件ずつにならない。| ForEach-Object { $_ } でばらしてから比べる。
