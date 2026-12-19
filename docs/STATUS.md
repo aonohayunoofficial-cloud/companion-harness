@@ -765,3 +765,16 @@
 - スクリプト: scripts/task17_sheet_test*.ps1（試験用。頭のコードではない）。結果は results\task17_sheet*_*.txt、画像は B:\outputs\3d\sheet_test*_*\。
 - 教訓: プロンプトだけでは、体の数・並び・向きの順番は決められない。構図はプロンプトの外（ControlNet など）で固定する。
 - 教訓: PowerShell 5.1 の Invoke-RestMethod は JSON の配列を1つのまとまりとして返すので、@(...) で囲んでも1件ずつにならない。| ForEach-Object { $_ } でばらしてから比べる。
+
+## 2026-12-19 TASK-17 ピロット2（Hunyuan3D-2mv で形）
+
+- 目的: ピロット1のシートを切り出した3枚から、ComfyUI 標準のノードだけで形（GLB）が作れるか確かめた。
+- 落としたモデル: tencent/Hunyuan3D-2mv（版 3a761b539b29fe4ff64714813aa9560fd66f5de0）の hunyuan3d-dit-v2-mv/model.fp16.safetensors、4,928,151,562 バイト、sha256 d36f5881bcdc56726b73e517cd444c13c60732431622da7268145355c8d38e9c（Comfy-Org/hunyuan3D_2.0_repackaged の hunyuan3d-dit-v2-mv_fp16.safetensors と同じ sha256）。名前は hunyuan3d-dit-v2-mv_fp16.safetensors。ふだんは A:\ComfyUI\ComfyUI\models\_hold\ に置き、試験の間だけ checkpoints に移した。承認はユーザーの了承とスクリプトの y の2回。inventory.json にはまだ載せていない。
+- ライセンス: Tencent Hunyuan 3D 2.0 Community License（本文確認日 2026-12-19）。EU・英国・韓国では使えず、作った物もその外では使えない。作った物の権利は Tencent が主張しない。作った物を他の AI の学習・改良に使わない。月 100 万人を超える利用者がいる場合は別の許諾が要る。作った物を公開するときは機械で作ったことを示す（利用規定）。
+- ピロット2（シート 01_c06_s1001）: 1つ 14〜18 秒、GLB 約 2.9 MB、部品 1、頂点 約 7.7 万、面 約 17.5 万、高さ 約 1.97 に正規化。腕と体、左右の脚は離れて出た。手はミトン状、顔はほぼ平ら。横の絵を left に入れても right に入れても差は約 1% で、左右の口は決められなかった。横の絵でポケットに手を入れていたため、腹の前が膨らんだ。
+- ピロット2-2: 横の骨格の手首を前に出し、prompt に arms at sides、negative に hands in pockets を足した。シートは自動判定 5/5、ポケットに手なし（ユーザーが目視で確認）。形は front・横(left)・back の v1 と、front・back の v4 で比べた。前後の厚みは5体とも v1 が 0.05〜0.1 厚い（v4 は厚みが推測になる）。belly_fwd（腹が胸より前に出た量）の平均は v1 0.031、v4 0.018。01 の v1 の 0.074 はパーカーの裾の形によるもの。v1 を採る。
+- 04（背景 228,229,232 の灰色）だけ、体の後ろに四角い板ができた（横幅 1.62、頂点 約 17 万）。公式の例は背景を消してから渡している。背景を白に塗り替えて送ることを次に確かめる。
+- /free: シートの後も形の後も 1.75〜1.82 GB まで下がった。モデルは終わりに _hold へ戻った。
+- スクリプト: scripts/task17_pilot2.ps1、scripts/task17_pilot2b.ps1、scripts/task17_glb_preview.py（Blender ヘッドレスで 4 方向から描き、大きさを数える。試験用）。結果は results\task17_pilot2*_*.txt、形は B:\outputs\3d\pilot2*_*\。
+- 教訓: PowerShell の文字列の中の "$名前:" は、ドライブ付きの変数（$env:PATH と同じ形）として読まれて構文エラーになる。${名前} で区切るか、-f で組み立てる。構文エラーはブロック全体が動かない。
+- 教訓: Hunyuan3D に渡す絵の背景がはっきり灰色だと、背景も形の一部として作られることがある（推定）。背景は白に揃えてから渡す。
