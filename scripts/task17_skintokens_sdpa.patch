@@ -1,0 +1,98 @@
+diff --git a/src/model/skin_vae_model.py b/src/model/skin_vae_model.py
+index a2b4e88..1d8e9e6 100755
+--- a/src/model/skin_vae_model.py
++++ b/src/model/skin_vae_model.py
+@@ -18,10 +18,16 @@ from .skin_vae.autoencoders import SkinFSQCVAEModel
+ try:
+     from flash_attn_interface import flash_attn_func # type: ignore
+ except Exception as e:
+-    from flash_attn.flash_attn_interface import flash_attn_func as _flash_attn_func
+-    def flash_attn_func(*args, **kwargs):
+-        res = _flash_attn_func(*args, **kwargs)
+-        return res, None
++    # T17 patch: no flash-attn on Windows, use PyTorch SDPA. layout (B, L, H, D)
++    import torch as _t17
++    def flash_attn_func(q, k, v, *args, **kwargs):
++        q2, k2, v2 = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
++        if q2.shape[1] != k2.shape[1]:
++            r = q2.shape[1] // k2.shape[1]
++            k2 = k2.repeat_interleave(r, dim=1)
++            v2 = v2.repeat_interleave(r, dim=1)
++        out = _t17.nn.functional.scaled_dot_product_attention(q2, k2.to(q2.dtype), v2.to(q2.dtype), is_causal=bool(kwargs.get("causal", False)))
++        return out.transpose(1, 2), None
+ 
+ class Perceiver(nn.Module):
+     def __init__(self, channels, out_tokens, num_heads=8):
+diff --git a/src/model/spec.py b/src/model/spec.py
+index fbb0e93..9d55610 100755
+--- a/src/model/spec.py
++++ b/src/model/spec.py
+@@ -81,7 +81,7 @@ class ModelSpec(pl.LightningModule, ABC):
+     
+     @classmethod
+     def load_from_system_checkpoint(cls, checkpoint_path: str, strict: bool=True, **kwargs):
+-        ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
++        ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+         state_dict = ckpt['state_dict']
+         model_config = kwargs.get('model_config', None)
+         transform_config = kwargs.get('transform_config', None)
+diff --git a/src/model/tokenrig.py b/src/model/tokenrig.py
+index ab35e3f..2b596a9 100755
+--- a/src/model/tokenrig.py
++++ b/src/model/tokenrig.py
+@@ -25,10 +25,16 @@ from ..tokenizer.parse import get_tokenizer
+ try:
+     from flash_attn_interface import flash_attn_func # type: ignore
+ except Exception as e:
+-    from flash_attn.flash_attn_interface import flash_attn_func as _flash_attn_func
+-    def flash_attn_func(*args, **kwargs):
+-        res = _flash_attn_func(*args, **kwargs)
+-        return res, None
++    # T17 patch: no flash-attn on Windows, use PyTorch SDPA. layout (B, L, H, D)
++    import torch as _t17
++    def flash_attn_func(q, k, v, *args, **kwargs):
++        q2, k2, v2 = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
++        if q2.shape[1] != k2.shape[1]:
++            r = q2.shape[1] // k2.shape[1]
++            k2 = k2.repeat_interleave(r, dim=1)
++            v2 = v2.repeat_interleave(r, dim=1)
++        out = _t17.nn.functional.scaled_dot_product_attention(q2, k2.to(q2.dtype), v2.to(q2.dtype), is_causal=bool(kwargs.get("causal", False)))
++        return out.transpose(1, 2), None
+ 
+ class VocabSwitchingLogitsProcessor(LogitsProcessor):
+     def __init__(self, tokenizer: Tokenizer, switch_token_id, eos_token_id, tokens_per_skin, init):
+@@ -106,7 +112,7 @@ class TokenRig(ModelSpec):
+         llm_config.torch_dtype = torch.bfloat16
+         llm_config.pre_norm = True
+         self.llm_config = llm_config
+-        self.transformer = AutoModelForCausalLM.from_config(config=llm_config, attn_implementation="flash_attention_2").to(torch.bfloat16)
++        self.transformer = AutoModelForCausalLM.from_config(config=llm_config, attn_implementation="sdpa").to(torch.bfloat16)
+         
+         self.output_proj = nn.Sequential(
+             nn.Linear(self.mesh_encoder.width, self.hidden_size),
+diff --git a/src/server/bpy_server.py b/src/server/bpy_server.py
+index 913eac2..e8234fe 100755
+--- a/src/server/bpy_server.py
++++ b/src/server/bpy_server.py
+@@ -61,7 +61,7 @@ def run():
+         response.content_type = 'application/octet-stream'  # type: ignore
+         return payload
+     
+-    def run_server(): bottle.run(app, host='0.0.0.0', port=BPY_PORT, server='tornado')
++    def run_server(): bottle.run(app, host='127.0.0.1', port=BPY_PORT, server='tornado')
+     threading.Thread(target=run_server, daemon=False).start()
+     
+     while True:
+diff --git a/src/server/spec.py b/src/server/spec.py
+index f2ca6d7..a4c5ba8 100755
+--- a/src/server/spec.py
++++ b/src/server/spec.py
+@@ -76,7 +76,7 @@ def get_model(
+         a = AutoModel.from_pretrained(
+             hf_path,
+             local_files_only=True,
+-            _attn_implementation="flash_attention_2",
++            _attn_implementation="sdpa",
+             torch_dtype=torch.bfloat16,
+         )
+         model.transformer.model.load_state_dict(a.state_dict())
