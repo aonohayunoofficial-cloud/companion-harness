@@ -872,3 +872,16 @@
 - 分かったこと: うまくいっている例は、どれも骨と重みを素体が持ち、AI は見た目を作り、部品を分けて作る。ピロット4-x の重みの写しが効かなかったのは、写し元が生成した体の中の 1 体だったから（本物の素体からの写しはまだ試していない）。ローカルで指示だけで最後まで作れるものは見つからなかった。
 - 承認（ユーザー、2026-12-21）: Qwen-Image-Edit-2511 の 4 ファイル（ComfyUI の models の diffusion_models・text_encoders・vae・loras）と、HairDeck 一式（A:\HairDeck。SAM 3・DINOv3・BiRefNet・Blender 4.2 LTS・VRM Add-on を含む）のダウンロード。新しく使う取得元は github.com、download.pytorch.org、pypi、download.blender.org、ModelScope（Hugging Face は既存）。SAM 3 は 12-21 に利用申請した。DINOv3 は前に承認された見込み。ダウンロードの結果は次の記録に書く。
 - 決め: TASKS の TASK-17 の「決め（2026-12-21）」のとおり。
+
+## 2026-12-21 TASK-17 ダウンロード、試験Q1（パーツの描き分け）、司令塔の候補 Glimmer
+
+- 日付: 2026-12-21
+- ダウンロード（results\task17_dl_qwen_20261221-212718.txt）: Qwen-Image-Edit-2511 の 4 ファイルを A:\ComfyUI\ComfyUI\models に入れた。diffusion_models\qwen_image_edit_2511_fp8mixed.safetensors（Comfy-Org/Qwen-Image-Edit 版 f68ace8）、text_encoders\qwen_2.5_vl_7b_fp8_scaled.safetensors と vae\qwen_image_vae.safetensors（Comfy-Org/Qwen-Image 版 1f12b17）、loras\Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors（lightx2v 版 107d238）。大きさ・sha256・safetensors の頭がすべて一致した。
+- HairDeck（results\task17_hd_install_20261221-212740.txt、task17_hd_dl_20261221-215347.txt）: コード 2f954d5（zip の sha256 b8df0f5f…）を A:\HairDeck\src に入れ、uv で Python 3.12 の .venv を作り、公式の windows.ps1（PyTorch 2.8 cu128）が通った。1 回目は Hugging Face のログインで止まった（見えない入力に何度も貼ってトークンが繋がった見込み）。2 回目は入力を * で見せ、長さと先頭を確かめてから環境変数で渡した。SAM 3・DINOv3 は Hugging Face で承認済み（302）で、download_weights と check_environment --assets が通った。workspace 8.4GB、SAM 3 と DINOv3 の LICENSE も取得した。サーバーは立てていない。
+- Glimmer（results\task17_glimmer_20261221-222018.txt、task17_glimmer2_20261221-222553.txt）: 1 回目は 11434 に取得しようとして止まった（11434 の Ollama は動いていなかった。モデルは 11435 にある）。11435（Ollama 0.40.25）に muse-glimmer-1.5:30b を取得した。digest 3f2693b5ab12、17.9GB で、ライブラリのページの 30b-q4_K と同じ（ページの latest は f43e38a7abe8）。VRAM にはまだ載せておらず、頭の設定も変えていない。
+- 試験Q1（results\task17_q1_20261221-222209.txt、B:\outputs\3d\q1_20261221-222209\、scripts\task17_q1.ps1）: animagine（seed 1001）で元の絵 1 枚（明るい茶髪、左だけのサイドポニーと赤いリボン、緑の目、白いブラウス、紺のスカート）を描き、Qwen-Image-Edit（Lightning 4 ステップ、cfg 1、shift 3.1）で体（T ポーズ）・髪なしの頭・髪の 4 方向と正面の顔を seed 1001 と 2002 で描いた。正面のあとの 3 方向は、正面の絵と元の絵の 2 枚を参照に渡した。26 枚すべて描け、1 枚 8〜17 秒、VRAM 最大 23.1〜24.0GB、全体 325 秒。
+- 結果（人の目、一覧の絵）: 体の正面と後ろは 2 シードとも同じキャラで腕が水平、頭から足まで入って Y。髪なしの頭は髪がきれいに消え、顔・目の色・耳が元の絵と同じで Y。顔の絵（前髪を上げた正面）は Y。髪の正面は顔のないウィッグで Y。髪の左右は顔が描かれ、s2002 の後ろは襟が出て N。頭と髪の left と right が同じ向きに見え、左右の描き分けは未確認（一覧が小さい）。
+- VRAM: Qwen-Image-Edit のあと /free を送った直後は 21,423 MiB、もう一度 /free を送って 10 秒待つと 1,430 MiB に戻った。
+- 教訓: (1) PowerShell の関数名は既存の別名と重ねない（gv は Get-Variable で、関数より別名が先に呼ばれ、記録9 の 1 回目が最初の行で止まった）。(2) トークンなどの入力は、どの窓のどの場面で何回貼るか、画面にどう見えるかを先に伝える。入力は -AsSecureString で * を見せ、長さと先頭を確かめる。(3) Ollama は使う前に、どのポートで動いているかを確かめる（11434 は動いておらず、モデルは 11435）。(4) 大きいモデルは /free のあと手放すまで時間がかかる。次のモデルを載せる前に、待って VRAM を測り直す。(5) HairDeck は絵 1 枚から髪を作るので、髪の 4 方向を描く必要はない。
+- 決め: TASKS の TASK-17 の「決め（2026-12-21 改）」のとおり。
+- この記録で、未コミットだった scripts\task17_* もまとめてコミットした。書き込みは scripts\task17_write10.ps1。

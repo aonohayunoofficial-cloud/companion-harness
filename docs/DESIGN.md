@@ -156,6 +156,7 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 | v0.19 | 2026-12-16 | 末尾に「v0.19 追記」（VRAM の実測と free_model_api、TASK-05）を足した |
 | v0.20 | 2026-12-16 | 末尾に「v0.20 追記」（理由の語の出所と報告の表、TASK-18）を足した。同じ日に報告の表を Markdown の表の形にした（TASK-29 のテストが読むため） |
 | v0.21 | 2026-12-21 | TASK-17 の方針（ゴール、素体と部品、表示の決まり、合否）を追記した。§4 に SkinTokens・HairDeck・Qwen-Image-Edit の置き場所 |
+| v0.22 | 2026-12-21 | 司令塔の候補に Glimmer 1.5、パーツの絵は Qwen-Image-Edit-2511（TASK-17）を追記した |
 
 ## v0.6 追記（2026-12-10）R2c-3c-6 隔離フォルダーの片付け
 - 隔離フォルダー（B:\quarantine）の削除は L1。消せるのは頭が自分で作った名前（civitai_<版番号>.safetensors）だけで、current.json で installed になり、checkpoints に同じ大きさのコピーがあるときだけ（comfy_clean_quarantine、LLM の引数なし）。
@@ -249,3 +250,8 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 - 表示: VRM 1.0 を自前のコンパニオンで表示する。肩は上腕 2：肩 1 で連動させ（VRMC_node_constraint の Rotation）、表示の側でこれを動かす（使う部品が対応しているかは選ぶときに確かめる）。表情は目と口の絵の切り替え（VRM 1.0 の表情のテクスチャ指定）を本命にする。
 - 合否: プレビューの近写しを人が見て Y/N（BHV-079 と同じ）。数字は記録と目安にとどめる。
 - 未決: 素体の選定（改変と再配布の条件が緩いもの）、HairDeck の髪を VRM 1.0 に組み込む方法、顔の絵の貼り方、SPEC-3D-001 案 v0.2 の直し（形の工程の差し替え、置き場所）、CHAR-004 の並行実験（AI 生成 VRM）の書き直し。
+
+## v0.22 追記（2026-12-21）司令塔の候補とパーツの絵（TASK-17）
+
+- 司令塔（頭の LLM）の候補に Glimmer 1.5（Meta、Apache 2.0、30B、画像入力・ツール・思考、文脈 100 万）を足し、本命にする。Ollama 0.40.25 の公式ライブラリにあり、11435 に muse-glimmer-1.5:30b（Q4_K、17.9GB）を取得済み。Ollama の今のモデルはサブとして残す。R3 で同じ試験で比べて決める。GPU は切り替えて使う（ComfyUI と同時には使わない）。
+- パーツの絵は Qwen-Image-Edit-2511 で描く（仮、試験Q1）。髪は HairDeck に絵 1 枚を渡して作る。3D 化に使う体の絵は正面・左・後ろ。
