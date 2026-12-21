@@ -74,6 +74,9 @@
 | 調達記録 | `A:\inventory.json` |
 | 生成物の出力 | `B:\outputs\` に統一する（今は `B:\comfy-output\`。§5 の D2） |
 | バックアップ | `B:\backup\<yyyyMMdd-HHmm>\` |
+| SkinTokens（自動のボーンと重み、TASK-17） | `A:\SkinTokens\`（.venv と _log も中） |
+| HairDeck（髪と揺れもの、TASK-17） | `A:\HairDeck\`（src、workspace、_cache、_log。Blender 4.2 LTS も workspace の中） |
+| Qwen-Image-Edit-2511（TASK-17） | `A:\ComfyUI\ComfyUI\models\` の diffusion_models・text_encoders・vae・loras |
 
 Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除外の正は `A:\workspace\.gitignore` と `harness\.gitignore`。
 
@@ -152,6 +155,7 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 | v0.18 | 2026-12-16 | 末尾に「v0.18 追記」（R2d の区切りの見直し。TASK-08・10・11・13・16 の決め）を足した |
 | v0.19 | 2026-12-16 | 末尾に「v0.19 追記」（VRAM の実測と free_model_api、TASK-05）を足した |
 | v0.20 | 2026-12-16 | 末尾に「v0.20 追記」（理由の語の出所と報告の表、TASK-18）を足した。同じ日に報告の表を Markdown の表の形にした（TASK-29 のテストが読むため） |
+| v0.21 | 2026-12-21 | TASK-17 の方針（ゴール、素体と部品、表示の決まり、合否）を追記した。§4 に SkinTokens・HairDeck・Qwen-Image-Edit の置き場所 |
 
 ## v0.6 追記（2026-12-10）R2c-3c-6 隔離フォルダーの片付け
 - 隔離フォルダー（B:\quarantine）の削除は L1。消せるのは頭が自分で作った名前（civitai_<版番号>.safetensors）だけで、current.json で installed になり、checkpoints に同じ大きさのコピーがあるときだけ（comfy_clean_quarantine、LLM の引数なし）。
@@ -237,3 +241,11 @@ Git：origin は `companion-harness`（非公開）。`core.autocrlf=true`。除
 
 - 段階の注: comfy_timeout は接続の時点の時間切れでも comfy_sent になる（comfy_client は区別しない）。
 - 作るのは TASK-29。範囲の外で見つけた head.py の llm_error のログの repr(e)（例外の本文と接続先がログに入る）は TASK-30 にした。facilities.py の FacilityError の文は、起動を止めるときのコンソールにだけ出て、LLM にもログにも入らないので、今は扱わない。
+
+## v0.21 追記（2026-12-21）AI で作る VRM の方針（TASK-17）
+
+- ゴール（ユーザー、2026-12-20）: AI に指示するだけで、顔を含む見た目の幅も人の手なしで VRM を作り、自前のコンパニオンでデスクトップに表示する。動かし方もこちらが決める。作った VRM を他のアプリで使う想定はしない。
+- 作り方: 骨・重み・まばたきと口の形のキーの入った素体を体型に合わせて変形して体にする。顔は素体の頭に AI が描いた顔の絵を貼る。髪・服・小物は部品ごとに絵から 3D にして素体から重みを写し、髪とスカートは揺れもの（spring bone）にする。順番はボーン（動く体）→美麗化。LLM が書くのはキャラの説明だけで、使うモデルの順番と固定のタグはコードが持つ。モデルは承認カード（取得元・版・大きさ・sha256・ライセンス）を通して入れ、VRAM に載せるのは一度に 1 つ。
+- 表示: VRM 1.0 を自前のコンパニオンで表示する。肩は上腕 2：肩 1 で連動させ（VRMC_node_constraint の Rotation）、表示の側でこれを動かす（使う部品が対応しているかは選ぶときに確かめる）。表情は目と口の絵の切り替え（VRM 1.0 の表情のテクスチャ指定）を本命にする。
+- 合否: プレビューの近写しを人が見て Y/N（BHV-079 と同じ）。数字は記録と目安にとどめる。
+- 未決: 素体の選定（改変と再配布の条件が緩いもの）、HairDeck の髪を VRM 1.0 に組み込む方法、顔の絵の貼り方、SPEC-3D-001 案 v0.2 の直し（形の工程の差し替え、置き場所）、CHAR-004 の並行実験（AI 生成 VRM）の書き直し。
