@@ -1,0 +1,46 @@
+GPU ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x00002684) Direct3D11 vs_5_0 ps_5_0, D3D11)
+MODEL {"meta":"0","joints":56,"tracked":32,"materials":22}
+PART {"mesh":"Face(Clone)baked","hair":false,"mats":["N00_000_00_FaceMouth_00_FACE"]}
+PART {"mesh":"Face(Clone)baked_1","hair":false,"mats":["N00_000_00_EyeIris_00_EYE"]}
+PART {"mesh":"Face(Clone)baked_2","hair":false,"mats":["N00_000_00_EyeHighlight_00_EYE"]}
+PART {"mesh":"Face(Clone)baked_3","hair":false,"mats":["N00_000_00_Face_00_SKIN","N00_000_00_Face_00_SKIN (Outline) [line]"]}
+PART {"mesh":"Face(Clone)baked_4","hair":false,"mats":["N00_000_00_EyeWhite_00_EYE"]}
+PART {"mesh":"Face(Clone)baked_5","hair":false,"mats":["N00_000_00_FaceBrow_00_FACE"]}
+PART {"mesh":"Face(Clone)baked_6","hair":false,"mats":["N00_000_00_FaceEyeline_00_FACE"]}
+PART {"mesh":"Bodybaked","hair":false,"mats":["N00_000_00_Body_00_SKIN","N00_000_00_Body_00_SKIN (Outline) [line]"]}
+PART {"mesh":"Bodybaked_1","hair":false,"mats":["N00_001_01_Bottoms_01_CLOTH","N00_001_01_Bottoms_01_CLOTH (Outline) [line]"]}
+PART {"mesh":"Bodybaked_2","hair":false,"mats":["N00_004_01_Shoes_01_CLOTH","N00_004_01_Shoes_01_CLOTH (Outline) [line]"]}
+PART {"mesh":"Bodybaked_3","hair":false,"mats":["N00_004_01_Tops_01_CLOTH","N00_004_01_Tops_01_CLOTH (Outline) [line]"]}
+PART {"mesh":"Bodybaked_4","hair":true,"mats":["Noel_Nape"]}
+PART {"mesh":"Bodybaked_5","hair":false,"mats":["N00_000_00_Body_00_SKIN_NoLine"]}
+PART {"mesh":"Noel_Hair_1","hair":true,"mats":["Noel_Hair"]}
+PART {"mesh":"Noel_Hair_2","hair":true,"mats":["Noel_HairLine"]}
+PART {"mesh":"Noel_Hair_3","hair":true,"mats":["Noel_Clip"]}
+PART {"mesh":"Noel_Hair_4","hair":true,"mats":["Noel_EarBack"]}
+SETTLE_mm {"opened_to_settled":34.9}
+POSE {"name":"all","restart_diff_mm":0,"last_frame_move_mm":0,"finite":true}
+NEAR {"hair":35,"line":35}
+CUTREF {"cost":10622,"changed":25974,"shade":4600,"bg":123,"left":0,"need":6284}
+CAND {"dir":[-1,0,0],"amt_mm":5,"R_mm":3,"cost":4953,"changed":44340,"shade":1121,"bg":176,"left":318,"need":6284}
+CAND {"dir":[-1,0,0],"amt_mm":5,"R_mm":6,"cost":6441,"changed":47210,"shade":1793,"bg":176,"left":318,"need":6284}
+CAND {"dir":[-0.707,0,0.707],"amt_mm":5,"R_mm":10,"cost":6764,"changed":51569,"shade":2003,"bg":179,"left":1,"need":6284}
+CAND {"dir":[-0.577,-0.577,0.577],"amt_mm":5,"R_mm":10,"cost":6782,"changed":49962,"shade":2051,"bg":180,"left":2,"need":6284}
+CAND {"dir":[-1,0,0],"amt_mm":5,"R_mm":10,"cost":6808,"changed":49961,"shade":1910,"bg":179,"left":311,"need":6284}
+CHOICE {"dir":[-1,0,0],"amt_mm":5,"R_mm":3,"cost":4953,"changed":44340,"shade":1121,"bg":176,"left":318,"need":6284}
+SEARCH_s {"sec":5}
+MOVE {"hair":[[10992,0.0971173644065857,1.4442088603973389,0.053574465215206146,0.09211736172437668,1.4442088603973389,0.053574465215206146],[10998,0.10747770965099335,1.4378423690795898,0.05686177313327789,0.10745252668857574,1.4378423690795898,0.05686177313327789],[10999,0.10459385812282562,1.436872959136963,0.05581671744585037,0.10397547483444214,1.436872959136963,0.05581671744585037],[11000,0.10654407739639282,1.4360193014144897,0.05484377592802048,0.10154407471418381,1.4360193014144897,0.05484377592802048],[11001,0.1099151000380516,1.4352953433990479,0.05318798869848251,0.10491509735584259,1.4352953433990479,0.05318798869848251],[11002,0.09817284345626831,1.4349710941314697,0.051505424082279205,0.0931728407740593,1.4349710941314697,0.051505424082279205],[11009,0.10323337465524673,1.4265817403793335,0.052472248673439026,0.10300349444150925,1.4265817403793335,0.052472248673439026],[11010,0.1073872372508049,1.4257127046585083,0.051431067287921906,0.10238723456859589,1.4257127046585083,0.051431067287921906],[11011,0.10358979552984238,1.4251822233200073,0.05029645934700966,0.09858979284763336,1.4251822233200073,0.05029645934700966]],"line":[[2284,0.09718414396047592,1.444186806678772,0.05335996299982071,0.0921841412782669,1.444186806678772,0.05335996299982071],[2290,0.10756313055753708,1.4378677606582642,0.056582991033792496,0.10753794759511948,1.4378677606582642,0.056582991033792496],[2291,0.1048923134803772,1.4368493556976318,0.055775631219148636,0.10427393019199371,1.4368493556976318,0.055775631219148636],[2292,0.10674849152565002,1.4359668493270874,0.055070165544748306,0.10174848884344101,1.4359668493270874,0.055070165544748306],[2293,0.11014164239168167,1.4353129863739014,0.05296560004353523,0.10514163970947266,1.4353129863739014,0.05296560004353523],[2294,0.09826596826314926,1.435046911239624,0.051206573843955994,0.09326596558094025,1.435046911239624,0.051206573843955994],[2301,0.10355504602193832,1.426409125328064,0.052540864795446396,0.10332516580820084,1.426409125328064,0.052540864795446396],[2302,0.10770158469676971,1.4255393743515015,0.051318977028131485,0.1027015820145607,1.4255393743515015,0.051318977028131485],[2303,0.10368282347917557,1.425192952156067,0.04993046075105667,0.09868282079696655,1.425192952156067,0.04993046075105667]]}
+MOVED {"hair":9,"line":9}
+GAP {"pose":"rest","views":72,"max_changed_px":4063,"max_shade_px":295,"max_bg_px":224}
+GAP {"pose":"tilt_a","views":72,"max_changed_px":3494,"max_shade_px":489,"max_bg_px":0}
+GAP {"pose":"tilt_b","views":72,"max_changed_px":6443,"max_shade_px":532,"max_bg_px":440}
+GAP {"pose":"nod","views":72,"max_changed_px":1414,"max_shade_px":117,"max_bg_px":0}
+GAP {"pose":"turn","views":72,"max_changed_px":4112,"max_shade_px":126,"max_bg_px":3}
+SHOW {"row":1,"col":1,"pose":"tilt_b","az":330,"el":-15,"changed":6405,"shade":169,"bg":0}
+SHOW {"row":1,"col":2,"pose":"tilt_b","az":0,"el":-15,"changed":4609,"shade":13,"bg":0}
+SHOW {"row":1,"col":3,"pose":"tilt_b","az":285,"el":10,"changed":2996,"shade":73,"bg":0}
+SHOW {"row":1,"col":4,"pose":"tilt_b","az":225,"el":10,"changed":2825,"shade":65,"bg":0}
+SHOW {"row":3,"col":1,"pose":"rest","az":225,"el":10,"changed":2671,"shade":22,"bg":0}
+SHOW {"row":3,"col":2,"pose":"rest","az":285,"el":10,"changed":2609,"shade":29,"bg":0}
+SHOW {"row":3,"col":3,"pose":"tilt_b","az":105,"el":-15,"changed":1743,"shade":532,"bg":0}
+SHOW {"row":3,"col":4,"pose":"tilt_a","az":255,"el":10,"changed":3133,"shade":489,"bg":0}
+DONE ok

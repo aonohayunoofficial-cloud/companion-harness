@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<script type="importmap">
+{"imports":{
+"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
+"@pixiv/three-vrm":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.7.0/lib/three-vrm.module.js"
+}}
+</script></head><body>
+<script>
+const lines = [];
+const log = (k, v) => lines.push(k + ' ' + (typeof v === 'string' ? v : JSON.stringify(v)));
+for (const k of ['warn', 'error']) {
+  const old = console[k].bind(console);
+  console[k] = (...a) => { if (lines.length < 200) log('CONSOLE_' + k, a.map(String).join(' ').slice(0, 500)); old(...a); };
+}
+let finished = false;
+async function finish(ok) {
+  if (finished) return;
+  finished = true;
+  lines.push(ok ? 'DONE ok' : 'DONE fail');
+  await fetch('/log', { method: 'POST', body: lines.join('\n') });
+}
+addEventListener('error', e => { log('ERROR', String(e.message)); finish(false); });
+addEventListener('unhandledrejection', e => { log('ERROR', String(e.reason)); finish(false); });
+
+async function main() {
+  const THREE = await import('three');
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const { VRMLoaderPlugin, VRMUtils } = await import('@pixiv/three-vrm');
+  const S = 700;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(S, S);
+  const gl = renderer.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  log('GPU', info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : 'unknown');
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#cccccc');
+  const light = new THREE.DirectionalLight(0xffffff, Math.PI);
+  scene.add(light, light.target);
+
+  const loader = new GLTFLoader();
+  loader.register(p => new VRMLoaderPlugin(p));
+  const gltf = await loader.loadAsync('/m.vrm');
+  const vrm = gltf.userData.vrm;
+  if (!vrm) throw new Error('no vrm data');
+  VRMUtils.rotateVRM0(vrm);
+  scene.add(vrm.scene);
+  vrm.scene.traverse(o => { o.frustumCulled = false; });
+  scene.updateMatrixWorld(true);
+
+  const mgr = vrm.springBoneManager;
+  if (!mgr) throw new Error('no spring bones');
+  const joints = [...mgr.joints].filter(j => j.child);
+  log('MODEL', { meta: vrm.meta.metaVersion, joints: mgr.joints.size, tracked: joints.length, materials: (vrm.materials || []).length });
+
+  const head = vrm.humanoid.getNormalizedBoneNode('head');
+  const raw = vrm.humanoid.getRawBoneNode('head');
+  if (!head || !raw) throw new Error('no head bone');
+  const target = raw.getWorldPosition(new THREE.Vector3());
+  target.y += 0.05;
+  const sign = vrm.meta.metaVersion === '0' ? -1 : 1;
+  const dt = 1 / 60;
+  const D = Math.PI / 180;
+
+  const tips = () => joints.map(j => j.child.getWorldPosition(new THREE.Vector3()));
+  const maxDiff = (a, b) => 1000 * Math.max(0, ...a.map((p, i) => p.distanceTo(b[i])));
+  const step = () => { vrm.update(dt); scene.updateMatrixWorld(true); };
+
+  const cam = new THREE.PerspectiveCamera(20, 1, 0.05, 20);
+  const dist = 0.15 / Math.tan(10 * D);
+  const views = [-45, -135];
+  const poses = [
+    ['rest', t => [0, 0, 0], 2.0],
+    ['tilt_a', t => [0, 0, 20 * Math.min(1, t / 0.4)], 2.4],
+    ['tilt_b', t => [0, 0, -20 * Math.min(1, t / 0.4)], 2.4],
+    ['nod', t => [sign * 20 * Math.min(1, t / 0.4), 0, 0], 2.4],
+    ['shake', t => [0, 25 * Math.sin(2 * Math.PI * t), 0], 2.0]
+  ];
+  poses.length = 0;
+  for (const m of ['all']) poses.push([m, t => [0, 0, 0], 0.1]);
+  const VO = [[634, 1575], [1619, 1115]];
+  const parts = [];
+  vrm.scene.traverse(o => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    let hair = mats.some(m => /hair|noel_/i.test(m.name));
+    for (let q = o; q && q !== vrm.scene; q = q.parent) if (/hair/i.test(q.name)) hair = true;
+    parts.push({ o, mats, hair, vis: o.visible });
+    log('PART', { mesh: o.name, hair, mats: mats.map(m => m.name + (m.isOutline ? ' [line]' : '')) });
+  });
+  const allMats = [...new Set(parts.flatMap(p => p.mats))];
+  const matVis = new Map(allMats.map(m => [m, m.visible]));
+  const setMode = name => {
+    const noHair = name.startsWith('nohair');
+    const noLine = name.endsWith('noline');
+    for (const p of parts) p.o.visible = p.vis && !(noHair && p.hair);
+    for (const m of allMats) m.visible = matVis.get(m) && !(noLine && m.isOutline);
+  };
+  const pick = () => {
+    const rc = new THREE.Raycaster();
+    const objs = parts.filter(p => p.o.visible).map(p => p.o);
+    const hairSet = new Set(parts.filter(p => p.hair).map(p => p.o));
+    const hits = new Map();
+    for (let y = 280; y <= 424; y += 8) for (let x = 362; x <= 380; x += 4) {
+      rc.setFromCamera(new THREE.Vector2((x + 0.5) / S * 2 - 1, 1 - (y + 0.5) / S * 2), cam);
+      const h = rc.intersectObjects(objs, false)[0];
+      if (!h || !hairSet.has(h.object)) continue;
+      if (!hits.has(h.object)) hits.set(h.object, []);
+      hits.get(h.object).push([x, y, h.faceIndex]);
+    }
+    log('PICK_MESHES', [...hits].map(([o, v]) => [o.name, v.length]));
+    for (const [o, list] of hits) {
+      const ix = o.geometry.index, pos = o.geometry.attributes.position;
+      const ids = new Map(), par = [];
+      const root = i => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+      const weld = v => {
+        const k = [pos.getX(v), pos.getY(v), pos.getZ(v)].map(q => Math.round(q * 1e6)).join(',');
+        if (!ids.has(k)) { ids.set(k, par.length); par.push(par.length); }
+        return ids.get(k);
+      };
+      const nt = ix.count / 3, first = new Array(nt);
+      for (let t = 0; t < nt; t++) {
+        const w = [0, 1, 2].map(k => weld(ix.getX(t * 3 + k)));
+        first[t] = w[0];
+        par[root(w[1])] = root(w[0]);
+        par[root(w[2])] = root(w[0]);
+      }
+      const size = new Map();
+      for (let t = 0; t < nt; t++) { const r = root(first[t]); size.set(r, (size.get(r) || 0) + 1); }
+      const comps = new Map();
+      for (const [x, y, f] of list) {
+        const r = root(first[f]);
+        if (!comps.has(r)) comps.set(r, { px: [], faces: new Set() });
+        comps.get(r).px.push([x, y]);
+        comps.get(r).faces.add(f);
+      }
+      for (const [r, c] of comps) {
+        log('PICK', { mesh: o.name, part_tris: size.get(r), px: c.px, faces: [...c.faces].slice(0, 40).map(f => ({ f, v: [0, 1, 2].map(k => {
+          const i = ix.getX(f * 3 + k);
+          return [i, +pos.getX(i).toFixed(5), +pos.getY(i).toFixed(5), +pos.getZ(i).toFixed(5)];
+        }) })) });
+      }
+    }
+  };
+  const trim = () => {
+    const byMat = n => parts.find(p => p.mats.some(m => m.name === n)).o;
+    const H = [byMat('Noel_Hair'), byMat('Noel_HairLine')];
+    const lo = [0.095, 1.4245, 0.049], hi = [0.1125, 1.4455, 0.0565];
+    const rc = new THREE.Raycaster();
+    const objs = parts.filter(p => p.o.visible).map(p => p.o);
+    const cut = [[], []], pts = [];
+    let left = 0;
+    for (let pass = 0; pass < 20; pass++) {
+      let found = 0;
+      left = 0;
+      for (let y = 284; y <= 408; y += 2) for (let x = 362; x <= 384; x += 2) {
+        rc.setFromCamera(new THREE.Vector2((x + 0.5) / S * 2 - 1, 1 - (y + 0.5) / S * 2), cam);
+        const h = rc.intersectObjects(objs, false)[0];
+        if (!h) continue;
+        const k = H.indexOf(h.object);
+        if (k < 0) continue;
+        const ix = h.object.geometry.index, pos = h.object.geometry.attributes.position;
+        const f = h.faceIndex;
+        const v = [0, 1, 2].map(m => ix.getX(f * 3 + m));
+        const inside = v.every(i => [pos.getX(i), pos.getY(i), pos.getZ(i)].every((q, a) => q >= lo[a] && q <= hi[a]));
+        if (!inside) { left++; continue; }
+        cut[k].push([f, ...v]);
+        pts.push(h.point.clone());
+        for (let m = 0; m < 3; m++) ix.setX(f * 3 + m, v[0]);
+        found++;
+      }
+      if (!found) break;
+    }
+    log('TRIM', { hair: cut[0], line: cut[1], hair_px_left: left });
+    if (!cut[0].length || cut[0].length + cut[1].length > 40) throw new Error('unexpected trim count');
+    const apply = on => H.forEach((o, k) => {
+      const ix = o.geometry.index;
+      for (const [f, ...v] of cut[k]) for (let m = 0; m < 3; m++) ix.setX(f * 3 + m, on ? v[0] : v[m]);
+      ix.needsUpdate = true;
+    });
+    const mid = pts.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(pts.length);
+    const local = raw.worldToLocal(mid.clone());
+    const cam2 = new THREE.PerspectiveCamera(6, 1, 0.05, 20);
+    const pc = document.createElement('canvas');
+    pc.width = S; pc.height = S;
+    const px = pc.getContext('2d', { willReadFrequently: true });
+    const grab = on => {
+      apply(on);
+      renderer.render(scene, cam2);
+      px.drawImage(renderer.domElement, 0, 0);
+      return px.getImageData(0, 0, S, S);
+    };
+    const best = new Map();
+    for (const [pn, rx, ry, rz] of [['rest', 0, 0, 0], ['tilt_a', 0, 0, 20], ['tilt_b', 0, 0, -20], ['nod', sign * 20, 0, 0], ['turn', 0, 25, 0]]) {
+      head.rotation.set(rx * D, ry * D, rz * D);
+      for (let i = 0; i < 90; i++) step();
+      const c = raw.localToWorld(local.clone());
+      let seen = 0, most = 0, skinMost = 0, bgMost = 0;
+      for (let az = 0; az < 360; az += 15) for (const el of [-15, 10, 35]) {
+        const dir = new THREE.Vector3(Math.sin(az * D) * Math.cos(el * D), Math.sin(el * D), Math.cos(az * D) * Math.cos(el * D));
+        cam2.position.copy(c).addScaledVector(dir, 0.85);
+        cam2.lookAt(c);
+        light.target.position.copy(c);
+        light.position.copy(c).add(dir).add(new THREE.Vector3(0, 0.5, 0));
+        scene.updateMatrixWorld(true);
+        const A = grab(false), B = grab(true), a = A.data, b = B.data;
+        let changed = 0, skin = 0, bg = 0;
+        for (let i = 0; i < a.length; i += 4) {
+          if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) <= 12) continue;
+          changed++;
+          if (a[i] - a[i + 2] <= 15 && b[i] - b[i + 2] > 15) skin++;
+          if (b[i] === 204 && b[i + 1] === 204 && b[i + 2] === 204) bg++;
+        }
+        if (!changed) continue;
+        seen++;
+        most = Math.max(most, changed);
+        skinMost = Math.max(skinMost, skin);
+        bgMost = Math.max(bgMost, bg);
+        const bin = Math.floor(az / 60);
+        if (!best.has(bin) || best.get(bin).changed < changed) best.set(bin, { pose: pn, az, el, changed, skin, bg, A, B });
+      }
+      log('GAP', { pose: pn, views: 72, views_changed: seen, max_changed_px: most, max_skin_px: skinMost, max_bg_px: bgMost });
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, sheet.width, sheet.height);
+    [...best.values()].sort((p, q) => q.changed - p.changed).slice(0, 4).forEach((w, i) => {
+      ctx.putImageData(w.A, i * S, 0);
+      ctx.putImageData(w.B, i * S, S);
+      log('WORST', { col: i + 1, pose: w.pose, az: w.az, el: w.el, changed: w.changed, skin: w.skin, bg: w.bg });
+    });
+  };
+  const shift = () => {
+    const t0 = performance.now();
+    const CUT = [
+      [[19061,11000,11001,10992],[19062,10992,11001,11002],[19077,11000,11010,11001],[19079,11001,11011,11002],[19078,11001,11010,11011]],
+      [[3589,2284,2294,2293],[3604,2293,2294,2303],[3605,2293,2303,2302]]
+    ];
+    const byMat = n => parts.find(p => p.mats.some(m => m.name === n)).o;
+    const H = [byMat('Noel_Hair'), byMat('Noel_HairLine')];
+    const P = H.map(o => o.geometry.attributes.position);
+    const X = H.map(o => o.geometry.index);
+    CUT.forEach((rows, k) => rows.forEach(([f, ...v]) => v.forEach((q, m) => {
+      if (X[k].getX(f * 3 + m) !== q) throw new Error('triangle mismatch');
+    })));
+    const at = (k, i) => [P[k].getX(i), P[k].getY(i), P[k].getZ(i)];
+    const gap = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    const core = [...new Set(CUT[0].flatMap(r => r.slice(1)))];
+    const coreP = core.map(i => at(0, i));
+    const toCore = p => Math.min(...coreP.map(q => gap(p, q)));
+    const strand = k => {
+      const ids = new Map(), par = [], wid = new Int32Array(P[k].count);
+      const root = i => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+      for (let i = 0; i < wid.length; i++) {
+        const key = at(k, i).map(q => Math.round(q * 1e6)).join(',');
+        if (!ids.has(key)) { ids.set(key, par.length); par.push(par.length); }
+        wid[i] = ids.get(key);
+      }
+      for (let t = 0; t < X[k].count; t += 3) {
+        const a = root(wid[X[k].getX(t)]);
+        par[root(wid[X[k].getX(t + 1)])] = a;
+        par[root(wid[X[k].getX(t + 2)])] = a;
+      }
+      const want = new Set(CUT[k].flatMap(r => r.slice(1)).map(i => root(wid[i])));
+      const r = [];
+      for (let i = 0; i < wid.length; i++) if (want.has(root(wid[i]))) r.push(i);
+      return r;
+    };
+    const near = k => strand(k).map(i => { const p = at(k, i); return { i, p, d: toCore(p) }; }).filter(q => q.d < 0.016);
+    const L = [near(0), near(1)];
+    if (!L[0].length || !L[1].length) throw new Error('no vertices near step');
+    for (const q of L[1]) {
+      let bd = Infinity, d = q.d;
+      for (const h of L[0]) { const g = gap(q.p, h.p); if (g < bd) { bd = g; d = h.d; } }
+      q.d = d;
+    }
+    log('NEAR', { hair: L[0].length, line: L[1].length });
+    const weight = (d, R) => { const t = Math.max(0, 1 - d / R); return t * t * (3 - 2 * t); };
+    const put = c => L.forEach((list, k) => {
+      const g = c ? c.dir : [0, 0, 0];
+      for (const q of list) {
+        const w = c ? c.amt * weight(q.d, c.R) : 0;
+        P[k].setXYZ(q.i, q.p[0] + g[0] * w, q.p[1] + g[1] * w, q.p[2] + g[2] * w);
+      }
+      P[k].needsUpdate = true;
+    });
+    const cutOn = on => CUT.forEach((rows, k) => {
+      for (const [f, ...v] of rows) for (let m = 0; m < 3; m++) X[k].setX(f * 3 + m, on ? v[0] : v[m]);
+      X[k].needsUpdate = true;
+    });
+    const mid = new THREE.Vector3();
+    for (const i of core) mid.add(H[0].localToWorld(H[0].getVertexPosition(i, new THREE.Vector3())));
+    const local = raw.worldToLocal(mid.divideScalar(core.length));
+    const cam2 = new THREE.PerspectiveCamera(6, 1, 0.05, 20);
+    const PS = { rest: [0, 0, 0], tilt_a: [0, 0, 20], tilt_b: [0, 0, -20], nod: [sign * 20, 0, 0], turn: [0, 25, 0] };
+    const setPose = n => {
+      const r = PS[n];
+      head.rotation.set(r[0] * D, r[1] * D, r[2] * D);
+      for (let i = 0; i < 90; i++) step();
+    };
+    const aim = (az, el) => {
+      const c = raw.localToWorld(local.clone());
+      const dir = new THREE.Vector3(Math.sin(az * D) * Math.cos(el * D), Math.sin(el * D), Math.cos(az * D) * Math.cos(el * D));
+      cam2.position.copy(c).addScaledVector(dir, 0.85);
+      cam2.lookAt(c);
+      light.target.position.copy(c);
+      light.position.copy(c).add(dir).add(new THREE.Vector3(0, 0.5, 0));
+      scene.updateMatrixWorld(true);
+    };
+    const shot = n => {
+      renderer.render(scene, cam2);
+      const d = new Uint8Array(n * n * 4);
+      gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, d);
+      return d;
+    };
+    const lum = (d, i) => 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+    const skin = (d, i) => d[i] - d[i + 2] > 15;
+    const look = (a, b, c) => {
+      const r = { changed: 0, shade: 0, bg: 0, left: 0, need: 0 };
+      for (let i = 0; i < a.length; i += 4) {
+        if (c && !skin(a, i) && skin(c, i)) { r.need++; if (!skin(b, i)) r.left++; }
+        if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) <= 12) continue;
+        r.changed++;
+        const lb = lum(b, i);
+        if (!skin(b, i) && lb > 95 && lb < lum(a, i) - 25) r.shade++;
+        if (b[i] === 204 && b[i + 1] === 204 && b[i + 2] === 204) r.bg++;
+      }
+      return r;
+    };
+    const blank = () => ({ changed: 0, shade: 0, bg: 0, left: 0, need: 0 });
+    const addTo = (s, r) => { for (const k in s) s[k] += r[k]; };
+    const cost = s => s.left + 2 * s.shade + s.bg + 0.05 * s.changed;
+
+    const q3 = Math.sqrt(1 / 3), q2 = Math.SQRT1_2;
+    const cands = [];
+    for (const dir of [[-1, 0, 0], [-q2, 0, q2], [0, 0, 1], [-q3, q3, q3], [-q3, -q3, q3]])
+      for (const amt of [0.0015, 0.0025, 0.0035, 0.005])
+        for (const R of [0.003, 0.006, 0.01]) cands.push({ dir, amt, R, s: blank() });
+    const ref = blank();
+    renderer.setSize(350, 350);
+    for (const pn of ['rest', 'tilt_b']) {
+      setPose(pn);
+      for (let az = 195; az <= 360; az += 15) for (const el of [-15, 10, 35]) {
+        aim(az, el);
+        put(null);
+        const A = shot(350);
+        cutOn(true);
+        const C = shot(350);
+        cutOn(false);
+        const useC = az <= 255 ? C : null;
+        addTo(ref, look(A, C, useC));
+        for (const c of cands) { put(c); addTo(c.s, look(A, shot(350), useC)); }
+      }
+    }
+    const show = c => ({ dir: c.dir.map(v => +v.toFixed(3)), amt_mm: c.amt * 1000, R_mm: c.R * 1000, cost: Math.round(cost(c.s)), ...c.s });
+    log('CUTREF', { cost: Math.round(cost(ref)), ...ref });
+    cands.sort((a, b) => cost(a.s) - cost(b.s));
+    cands.slice(0, 5).forEach(c => log('CAND', show(c)));
+    const best = cands[0];
+    log('CHOICE', show(best));
+    log('SEARCH_s', { sec: Math.round((performance.now() - t0) / 1000) });
+
+    put(best);
+    const rows = L.map((list, k) => list.filter(q => weight(q.d, best.R) > 0).map(q => [q.i, ...q.p, ...at(k, q.i)]));
+    log('MOVE', { hair: rows[0], line: rows[1] });
+    log('MOVED', { hair: rows[0].length, line: rows[1].length });
+
+    renderer.setSize(S, S);
+    const fixed = [['tilt_b', 330, -15], ['tilt_b', 0, -15], ['tilt_b', 285, 10], ['tilt_b', 225, 10], ['rest', 225, 10], ['rest', 285, 10]];
+    const all = [];
+    for (const pn of Object.keys(PS)) {
+      setPose(pn);
+      const m = { changed: 0, shade: 0, bg: 0 };
+      for (let az = 0; az < 360; az += 15) for (const el of [-15, 10, 35]) {
+        aim(az, el);
+        put(null);
+        const A = shot(S);
+        put(best);
+        const r = look(A, shot(S), null);
+        for (const k in m) m[k] = Math.max(m[k], r[k]);
+        all.push({ v: [pn, az, el], bad: r.shade + r.bg, r });
+      }
+      log('GAP', { pose: pn, views: 72, max_changed_px: m.changed, max_shade_px: m.shade, max_bg_px: m.bg });
+    }
+    const used = new Set(fixed.map(v => v.join()));
+    const worst = all.filter(q => !used.has(q.v.join())).sort((a, b) => b.bad - a.bad).slice(0, 2);
+    const picks = [...fixed, ...worst.map(q => q.v)];
+    sheet.width = S * 4;
+    sheet.height = S * 4;
+    picks.forEach((v, i) => {
+      setPose(v[0]);
+      aim(v[1], v[2]);
+      const x = (i % 4) * S, y = Math.floor(i / 4) * 2 * S;
+      put(null);
+      renderer.render(scene, cam2);
+      ctx.drawImage(renderer.domElement, x, y);
+      put(best);
+      renderer.render(scene, cam2);
+      ctx.drawImage(renderer.domElement, x, y + S);
+      const r = all.find(q => q.v.join() === v.join()).r;
+      log('SHOW', { row: Math.floor(i / 4) * 2 + 1, col: i % 4 + 1, pose: v[0], az: v[1], el: v[2], changed: r.changed, shade: r.shade, bg: r.bg });
+    });
+  };
+  const probe = () => {
+    const pc = document.createElement('canvas');
+    pc.width = S; pc.height = S;
+    const px = pc.getContext('2d', { willReadFrequently: true });
+    const grab = () => {
+      renderer.render(scene, cam);
+      px.drawImage(renderer.domElement, 0, 0);
+      return px.getImageData(270, 220, 160, 260).data;
+    };
+    const dark = (d, i) => 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2] < 100;
+    const a = grab();
+    let n0 = 0;
+    for (let i = 0; i < a.length; i += 4) if (dark(a, i)) n0++;
+    log('PROBE_BASE', { dark_px: n0 });
+    for (const m of allMats) {
+      const old = m.visible;
+      m.visible = false;
+      const b = grab();
+      m.visible = old;
+      let gone = 0, changed = 0;
+      for (let i = 0; i < a.length; i += 4) {
+        if (dark(a, i) && !dark(b, i)) gone++;
+        if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 12) changed++;
+      }
+      if (changed) log('PROBE', { hide: m.name + (m.isOutline ? ' [line]' : ''), dark_gone: gone, changed });
+    }
+    renderer.render(scene, cam);
+  };
+  const sheet = document.createElement('canvas');
+  sheet.width = S * 4;
+  sheet.height = S * views.length;
+  const ctx = sheet.getContext('2d');
+
+  let restTips = null;
+  poses.forEach(([name, fn, dur], c) => {
+    head.rotation.set(0, 0, 0);
+    vrm.humanoid.update();
+    scene.updateMatrixWorld(true);
+    mgr.reset();
+    const opened = tips();
+    for (let i = 0; i < 120; i++) step();
+    const settled = tips();
+    if (!restTips) {
+      restTips = settled;
+      log('SETTLE_mm', { opened_to_settled: +maxDiff(opened, settled).toFixed(3) });
+    }
+    let last = settled;
+    const n = Math.round(dur * 60);
+    for (let i = 1; i <= n; i++) {
+      last = tips();
+      const r = fn(i * dt);
+      head.rotation.set(r[0] * D, r[1] * D, r[2] * D);
+      step();
+    }
+    const now = tips();
+    log('POSE', { name, restart_diff_mm: +maxDiff(settled, restTips).toFixed(3), last_frame_move_mm: +maxDiff(now, last).toFixed(3), finite: now.every(p => Number.isFinite(p.x + p.y + p.z)) });
+    setMode(name); views.forEach((a, r) => {
+      const dir = new THREE.Vector3(Math.sin(a * D), 0, Math.cos(a * D));
+      cam.position.copy(target).addScaledVector(dir, dist);
+      cam.lookAt(target); cam.setViewOffset(2800, 2800, VO[r][0], VO[r][1], 700, 700);
+      light.target.position.copy(target);
+      light.position.copy(target).add(dir).add(new THREE.Vector3(0, 0.5, 0));
+      scene.updateMatrixWorld(true);
+      renderer.render(scene, cam);
+      ctx.drawImage(renderer.domElement, c * S, r * S); if (name === 'all' && r === 1) shift();
+    });
+  });
+  const blob = await new Promise(ok => sheet.toBlob(ok, 'image/png'));
+  if (!blob) throw new Error('png failed');
+  const rsp = await fetch('/png', { method: 'POST', body: blob });
+  if (!rsp.ok) throw new Error('png save failed');
+  await finish(true);
+}
+main().catch(e => { log('ERROR', String(e && e.stack || e)); finish(false); });
+</script></body></html>

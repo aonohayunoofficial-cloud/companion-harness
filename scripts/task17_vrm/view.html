@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<script type="importmap">
+{"imports":{
+"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
+"@pixiv/three-vrm":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.7.0/lib/three-vrm.module.js"
+}}
+</script></head><body>
+<script>
+const lines = [];
+const log = (k, v) => lines.push(k + ' ' + (typeof v === 'string' ? v : JSON.stringify(v)));
+for (const k of ['warn', 'error']) {
+  const old = console[k].bind(console);
+  console[k] = (...a) => { if (lines.length < 200) log('CONSOLE_' + k, a.map(String).join(' ').slice(0, 500)); old(...a); };
+}
+let finished = false;
+async function finish(ok) {
+  if (finished) return;
+  finished = true;
+  lines.push(ok ? 'DONE ok' : 'DONE fail');
+  await fetch('/log', { method: 'POST', body: lines.join('\n') });
+}
+addEventListener('error', e => { log('ERROR', String(e.message)); finish(false); });
+addEventListener('unhandledrejection', e => { log('ERROR', String(e.reason)); finish(false); });
+
+async function main() {
+  const THREE = await import('three');
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const { VRMLoaderPlugin, VRMUtils } = await import('@pixiv/three-vrm');
+  const S = 400;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(S, S);
+  const gl = renderer.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  log('GPU', info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : 'unknown');
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#cccccc');
+  const light = new THREE.DirectionalLight(0xffffff, Math.PI);
+  scene.add(light, light.target);
+
+  const loader = new GLTFLoader();
+  loader.register(p => new VRMLoaderPlugin(p));
+  const gltf = await loader.loadAsync('/m.vrm');
+  const vrm = gltf.userData.vrm;
+  if (!vrm) throw new Error('no vrm data');
+  VRMUtils.rotateVRM0(vrm);
+  scene.add(vrm.scene);
+  vrm.scene.traverse(o => { o.frustumCulled = false; });
+  scene.updateMatrixWorld(true);
+
+  const mgr = vrm.springBoneManager;
+  if (!mgr) throw new Error('no spring bones');
+  const joints = [...mgr.joints].filter(j => j.child);
+  log('MODEL', { meta: vrm.meta.metaVersion, joints: mgr.joints.size, tracked: joints.length, materials: (vrm.materials || []).length });
+
+  const head = vrm.humanoid.getNormalizedBoneNode('head');
+  const raw = vrm.humanoid.getRawBoneNode('head');
+  if (!head || !raw) throw new Error('no head bone');
+  const target = raw.getWorldPosition(new THREE.Vector3());
+  target.y += 0.05;
+  const sign = vrm.meta.metaVersion === '0' ? -1 : 1;
+  const dt = 1 / 60;
+  const D = Math.PI / 180;
+
+  const tips = () => joints.map(j => j.child.getWorldPosition(new THREE.Vector3()));
+  const maxDiff = (a, b) => 1000 * Math.max(0, ...a.map((p, i) => p.distanceTo(b[i])));
+  const step = () => { vrm.update(dt); scene.updateMatrixWorld(true); };
+
+  const cam = new THREE.PerspectiveCamera(20, 1, 0.05, 20);
+  const dist = 0.24 / Math.tan(10 * D);
+  const views = [0, -45, -135];
+  const poses = [
+    ['rest', t => [0, 0, 0], 2.0],
+    ['tilt_a', t => [0, 0, 20 * Math.min(1, t / 0.4)], 2.4],
+    ['tilt_b', t => [0, 0, -20 * Math.min(1, t / 0.4)], 2.4],
+    ['nod', t => [sign * 20 * Math.min(1, t / 0.4), 0, 0], 2.4],
+    ['shake', t => [0, 25 * Math.sin(2 * Math.PI * t), 0], 2.0]
+  ];
+  const sheet = document.createElement('canvas');
+  sheet.width = S * poses.length;
+  sheet.height = S * views.length;
+  const ctx = sheet.getContext('2d');
+
+  let restTips = null;
+  poses.forEach(([name, fn, dur], c) => {
+    head.rotation.set(0, 0, 0);
+    vrm.humanoid.update();
+    scene.updateMatrixWorld(true);
+    mgr.reset();
+    const opened = tips();
+    for (let i = 0; i < 120; i++) step();
+    const settled = tips();
+    if (!restTips) {
+      restTips = settled;
+      log('SETTLE_mm', { opened_to_settled: +maxDiff(opened, settled).toFixed(3) });
+    }
+    let last = settled;
+    const n = Math.round(dur * 60);
+    for (let i = 1; i <= n; i++) {
+      last = tips();
+      const r = fn(i * dt);
+      head.rotation.set(r[0] * D, r[1] * D, r[2] * D);
+      step();
+    }
+    const now = tips();
+    log('POSE', { name, restart_diff_mm: +maxDiff(settled, restTips).toFixed(3), last_frame_move_mm: +maxDiff(now, last).toFixed(3), finite: now.every(p => Number.isFinite(p.x + p.y + p.z)) });
+    views.forEach((a, r) => {
+      const dir = new THREE.Vector3(Math.sin(a * D), 0, Math.cos(a * D));
+      cam.position.copy(target).addScaledVector(dir, dist);
+      cam.lookAt(target);
+      light.target.position.copy(target);
+      light.position.copy(target).add(dir).add(new THREE.Vector3(0, 0.5, 0));
+      scene.updateMatrixWorld(true);
+      renderer.render(scene, cam);
+      ctx.drawImage(renderer.domElement, c * S, r * S);
+    });
+  });
+  const blob = await new Promise(ok => sheet.toBlob(ok, 'image/png'));
+  if (!blob) throw new Error('png failed');
+  const rsp = await fetch('/png', { method: 'POST', body: blob });
+  if (!rsp.ok) throw new Error('png save failed');
+  await finish(true);
+}
+main().catch(e => { log('ERROR', String(e && e.stack || e)); finish(false); });
+</script></body></html>
