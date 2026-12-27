@@ -63,6 +63,20 @@ async function main() {
   const raw = (n) => vrm.humanoid.getRawBoneNode(n).getWorldPosition(new THREE.Vector3());
   const head = raw("head");
   const hips = raw("hips");
+  // Framing: measure the fingertips instead of a fixed width, so another body or a
+  // narrower window does not cut the hands. A tip is one joint length past the last joint.
+  const PAD = 0.03;
+  const TAN = Math.tan(10 * RAD);
+  const has = (n) => Boolean(vrm.humanoid.getRawBoneNode(n));
+  const fingers = [];
+  for (const side of ["left", "right"]) {
+    if (has(side + "Hand")) fingers.push(raw(side + "Hand"));
+    for (const f of ["Index", "Middle", "Ring", "Little"]) {
+      const a = side + f + "Intermediate";
+      const b = side + f + "Distal";
+      if (has(a) && has(b)) fingers.push(raw(b).multiplyScalar(2).sub(raw(a)));
+    }
+  }
   const top = head.y + 0.3;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   const cam = new THREE.PerspectiveCamera(20, 1, 0.05, 30);
@@ -75,11 +89,25 @@ async function main() {
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setSize(w, h);
     cam.aspect = w / h;
-    const tall = Math.max(top - hips.y, 0.62 / cam.aspect);
+    let tall = top - hips.y;
+    for (const p of fingers) {
+      const near = Math.max(0, p.z - head.z) * TAN;
+      tall = Math.max(tall, 2 * ((Math.abs(p.x - head.x) + PAD) / cam.aspect + near),
+        top - p.y + PAD + near);
+    }
     const y = top - tall / 2;
     cam.position.set(head.x, y, head.z + tall / 2 / Math.tan(10 * RAD));
     cam.lookAt(head.x, y, head.z);
     cam.updateProjectionMatrix();
+    cam.updateMatrixWorld(true);
+    // Smallest gap in pixels between a fingertip and the frame, read by the screenshot check.
+    let edge = Math.min(w, h);
+    for (const p of fingers) {
+      const q = p.clone().project(cam);
+      edge = Math.min(edge, (1 - Math.abs(q.x)) * w / 2, (1 - Math.abs(q.y)) * h / 2);
+    }
+    document.body.dataset.edge = edge.toFixed(1);
+    document.body.dataset.fingers = String(fingers.length);
     light.target.position.copy(head);
     light.position.set(head.x, head.y + 0.5, head.z + 1);
     scene.updateMatrixWorld(true);
