@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>avatar</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe3ea; }
+canvas { display: block; }
+#msg { padding: 8px; font: 12px sans-serif; color: #666; }
+</style>
+</head>
+<body data-state="loading">
+<div id="msg">読み込み中</div>
+<script type="importmap">
+{"imports": {
+  "three": "/vendor/three/build/three.module.js",
+  "three/addons/": "/vendor/three/examples/jsm/",
+  "@pixiv/three-vrm": "/vendor/three-vrm/lib/three-vrm.module.js"
+}}
+</script>
+<script type="module">
+// TASK-17: show the VRM. Intent: the hair starts with a strong inward curl, so it is
+// settled before the canvas is added to the page and nobody sees it move into place.
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
+
+const DT = 1 / 60;
+const RAD = Math.PI / 180;
+
+async function main() {
+  const loader = new GLTFLoader();
+  loader.register((p) => new VRMLoaderPlugin(p));
+  const gltf = await loader.loadAsync("/avatar/model.vrm");
+  const vrm = gltf.userData.vrm;
+  if (!vrm) throw new Error("no vrm data");
+  VRMUtils.rotateVRM0(vrm);
+  const scene = new THREE.Scene();
+  scene.add(vrm.scene);
+  vrm.scene.traverse((o) => { o.frustumCulled = false; });
+
+  // VRM 0.x and 1.0 face opposite ways, so the arm rotation sign differs.
+  const sign = vrm.meta.metaVersion === "0" ? 1 : -1;
+  const bone = (n) => vrm.humanoid.getNormalizedBoneNode(n);
+  const left = bone("leftUpperArm");
+  const right = bone("rightUpperArm");
+  if (left) left.rotation.z = sign * 70 * RAD;
+  if (right) right.rotation.z = -sign * 70 * RAD;
+  vrm.humanoid.update();
+  scene.updateMatrixWorld(true);
+
+  const step = () => { vrm.update(DT); scene.updateMatrixWorld(true); };
+  const mgr = vrm.springBoneManager;
+  const joints = mgr ? [...mgr.joints].filter((j) => j.child) : [];
+  const tips = () => joints.map((j) => j.child.getWorldPosition(new THREE.Vector3()));
+  if (mgr) mgr.reset();
+  for (let i = 0; i < 119; i++) step();
+  const before = tips();
+  step();
+  const after = tips();
+  const move = Math.max(0, ...after.map((p, i) => p.distanceTo(before[i]))) * 1000;
+
+  const raw = (n) => vrm.humanoid.getRawBoneNode(n).getWorldPosition(new THREE.Vector3());
+  const head = raw("head");
+  const hips = raw("hips");
+  const top = head.y + 0.3;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  const cam = new THREE.PerspectiveCamera(20, 1, 0.05, 30);
+  const light = new THREE.DirectionalLight(0xffffff, Math.PI);
+  scene.add(light, light.target);
+  const fit = () => {
+    const w = innerWidth;
+    const h = innerHeight;
+    if (!w || !h) return;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(w, h);
+    cam.aspect = w / h;
+    const tall = Math.max(top - hips.y, 0.62 / cam.aspect);
+    const y = top - tall / 2;
+    cam.position.set(head.x, y, head.z + tall / 2 / Math.tan(10 * RAD));
+    cam.lookAt(head.x, y, head.z);
+    cam.updateProjectionMatrix();
+    light.target.position.copy(head);
+    light.position.set(head.x, head.y + 0.5, head.z + 1);
+    scene.updateMatrixWorld(true);
+    renderer.render(scene, cam);
+  };
+  fit();
+  addEventListener("resize", fit);
+  document.getElementById("msg").remove();
+  document.body.appendChild(renderer.domElement);
+  document.body.dataset.move = move.toFixed(4);
+  document.body.dataset.joints = String(joints.length);
+  document.body.dataset.state = "ready";
+
+  // Fixed steps: the spring settings were tuned at 60 steps per second.
+  let last = performance.now();
+  let rest = 0;
+  const frame = (now) => {
+    rest = Math.min(rest + (now - last) / 1000, DT * 4);
+    last = now;
+    let moved = false;
+    while (rest >= DT) { step(); rest -= DT; moved = true; }
+    if (moved) renderer.render(scene, cam);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+main().catch((e) => {
+  console.error(e);
+  document.body.dataset.state = "error";
+  const m = document.getElementById("msg");
+  if (m) m.textContent = "キャラを表示できません";
+});
+</script>
+</body>
+</html>
