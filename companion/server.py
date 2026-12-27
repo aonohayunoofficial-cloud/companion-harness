@@ -26,6 +26,43 @@ IMAGE_PATH = re.compile(r"/image/(img_[0-9]{8}-[0-9]{6}_[0-9]{1,10}\.png)")
 PREVIEW_PATH = re.compile(r"/preview/([0-9]{1,6})/(C[0-9]{1,2})/([1-9])")
 SCRIPT_RX = re.compile(r"<script>(.*?)</script>", re.S)
 IMAGE_HEADERS = {"Cross-Origin-Resource-Policy": "same-origin"}
+# TASK-17: the only library files the avatar page may load. Exact names, so no path can escape vendor.
+VENDOR_FILES = frozenset((
+    "three/build/three.module.js",
+    "three/build/three.core.js",
+    "three/examples/jsm/loaders/GLTFLoader.js",
+    "three/examples/jsm/utils/BufferGeometryUtils.js",
+    "three/examples/jsm/utils/SkeletonUtils.js",
+    "three-vrm/lib/three-vrm.module.js",
+))
+AVATAR_SCRIPT_RX = re.compile(r"<script[^>]*>(.*?)</script>", re.S)
+MAX_AVATAR_FILE = 100_000_000
+
+
+def avatar_csp(html: bytes) -> str:
+    """CSP for avatar.html (TASK-17). Intent: the 3D library needs 'self' scripts and blob: images,
+    so it lives in its own page and the console keeps its stricter script rule."""
+    text = html.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+    hashes = " ".join("'sha256-%s'" % base64.b64encode(hashlib.sha256(s.encode("utf-8")).digest()).decode("ascii")
+                      for s in AVATAR_SCRIPT_RX.findall(text))
+    return ("default-src 'none'; script-src 'self' %s; style-src 'unsafe-inline'; img-src 'self' blob:; "
+            "connect-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" % hashes)
+
+
+def read_plain_file(path: str, limit: int) -> bytes:
+    """Bytes of a regular file, or b"" (TASK-17). Intent: links and oversized files are refused,
+    the same rule as /image, so a swapped link cannot expose another file."""
+    try:
+        st = os.lstat(path)
+        same = os.path.normcase(os.path.realpath(path)) == os.path.normcase(os.path.normpath(path))
+        if (not same or not stat.S_ISREG(st.st_mode) or getattr(st, "st_file_attributes", 0) & REPARSE
+                or st.st_size > limit):
+            return b""
+        with open(path, "rb") as f:
+            data = f.read(limit + 1)
+    except OSError:
+        return b""
+    return data if len(data) <= limit else b""
 
 
 def console_csp(html: bytes, port: int) -> str:
@@ -34,7 +71,7 @@ def console_csp(html: bytes, port: int) -> str:
     hashes = " ".join("'sha256-%s'" % base64.b64encode(hashlib.sha256(s.encode("utf-8")).digest()).decode("ascii")
                       for s in SCRIPT_RX.findall(text)) or "'none'"
     return ("default-src 'none'; script-src %s; style-src 'unsafe-inline'; img-src 'self'; "
-            "connect-src 'self' ws://127.0.0.1:%d ws://localhost:%d; base-uri 'none'; "
+            "connect-src 'self' ws://127.0.0.1:%d ws://localhost:%d; frame-src 'self'; base-uri 'none'; "
             "form-action 'none'; frame-ancestors 'none'" % (hashes, port, port))
 
 
@@ -130,6 +167,7 @@ class Hub:
         self.head = head
         self.console_path = console_path
         self.images_dir = ((getattr(head, "cfg", None) or {}).get("comfy") or {}).get("images_dir")
+        self.avatar_path = ((getattr(head, "cfg", None) or {}).get("avatar") or {}).get("vrm")  # TASK-17
         self.lock = threading.Lock()
         self.clients = set()
         self.clients_lock = threading.Lock()
@@ -382,7 +420,39 @@ class Handler(BaseHTTPRequestHandler):
         m = PREVIEW_PATH.fullmatch(path)
         if m:
             return self._preview(int(m.group(1)), m.group(2), int(m.group(3)))
+        if path == "/avatar":  # TASK-17: the body page, shown inside the console
+            return self._avatar_page()
+        if path == "/avatar/model.vrm":
+            return self._avatar_model()
+        if path.startswith("/vendor/") and path[8:] in VENDOR_FILES:
+            return self._vendor(path[8:])
         return self._send(404, "text/plain; charset=utf-8", b"not found")
+
+    def _avatar_page(self):
+        """The page that draws the VRM (TASK-17). Separate from the console to keep its CSP strict."""
+        body = read_plain_file(os.path.join(HERE, "avatar.html"), MAX_MESSAGE)
+        if not body:
+            return self._send(404, "text/plain; charset=utf-8", b"not found")
+        return self._send(200, "text/html; charset=utf-8", body, {"Content-Security-Policy": avatar_csp(body)})
+
+    def _avatar_model(self):
+        """The VRM named in head.yaml (TASK-17). The request cannot choose a file."""
+        if not self._same_site():
+            return self._send(403, "text/plain; charset=utf-8", b"forbidden")
+        p = self.server.hub.avatar_path
+        data = read_plain_file(p, MAX_AVATAR_FILE) if isinstance(p, str) and p.lower().endswith(".vrm") else b""
+        if not data.startswith(b"glTF"):
+            return self._send(404, "text/plain; charset=utf-8", b"not found")
+        return self._send(200, "model/gltf-binary", data, IMAGE_HEADERS)
+
+    def _vendor(self, name: str):
+        """A library file from companion/vendor (TASK-17), so the browser never goes outside."""
+        if not self._same_site():
+            return self._send(403, "text/plain; charset=utf-8", b"forbidden")
+        data = read_plain_file(os.path.join(HERE, "vendor", *name.split("/")), MAX_AVATAR_FILE)
+        if not data:
+            return self._send(404, "text/plain; charset=utf-8", b"not found")
+        return self._send(200, "text/javascript; charset=utf-8", data, IMAGE_HEADERS)
 
     def _same_site(self) -> bool:
         s = self.headers.get("Sec-Fetch-Site")
