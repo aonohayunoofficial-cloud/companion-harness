@@ -2,7 +2,7 @@
 
 ## 1. 現在地
 - r10（髪を入れた VRM、0.x）を、コンパニオンの画面の右側に表示した。
-- 次にすること: 普段の起動（companion_start.bat）と本物の LLM で確かめる。指先が枠の端にかかる件は直した。
+- 普段の起動（companion_start.bat）と本物の LLM で確かめた。次にすること: まばたき（まず r10 に入っている表情の項目を調べる）→ 口の動き → 表情。
 - TASK-17 のゴール（指示だけで VRM を作り、デスクトップに表示する）のうち、済んだのは表示の部分。TASK-17 は閉じていない。
 
 ## 2. 作業の約束
@@ -28,9 +28,10 @@
 
 ## 5. 残り
 - 指先の位置は、指の最後の2つの関節から推定している。端までの余白は会話の画面で約 20 px、/avatar だけで約 36 px（推定の値）。
-- 普段の起動（companion_start.bat）とブラウザ、本物の LLM では見ていない。
-- VRM 1.0 に変えるかは未決。0.x のままで表示できている。
-- まばたき、口の動き、表情はこの作業の範囲に入れていない。
+- 普段の起動で、最初の返事は 81.0 秒だった（許容）。測ったのは1回だけで、内訳と2通目以降の速さは測っていない。
+- VRM は当面 0.x のままにする（2026-12-28 の決め）。0.x でできないことが必要になったら見直す。
+- まばたき、口の動き、表情はまだない（次の作業）。
+- 指示だけで VRM を作る流れはまだない。TASK-17 のゴールの残り。
 - /avatar などの新しい入口は、SPEC-AGENT-002 にまだ書いていない。
 - 髪から背景に変わった画素の件（r10 の HANDOFF §3）は未確認のまま。
 
@@ -39,5 +40,5 @@
   - 元: B:\outputs\3d\rig10_20261228-000152\noel_hair_r10.vrm
   - SHA256: 38B1FDF8A7E9535E6CE6FFF3CB73261CE1594F358FED2F55AAFDDFF6316F8A20
 - コード: companion\server.py、console.html、config\head.yaml、vendor\、tests\test_avatar.py、アバターのページ。コミット番号は git log で見る。
-- 記録: results\task17_body1_20261228-001630.txt、results\task17_body2_20261228-002601.txt、results\task17_body1_commit_20261228-001843.txt
+- 記録: results\task17_body1_20261228-001630.txt、results\task17_body2_20261228-002601.txt、results\task17_body1_commit_20261228-001843.txt、results\task17_body3_20261228-003317.txt
 - 髪と VRM の経緯: docs\HANDOFF-20261228_TASK17髪VRM_r10.md
