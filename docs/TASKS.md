@@ -2,7 +2,7 @@
 
 ## 共通前提（ハーネスが毎回添付する）
 - プロジェクト: デスクトップAIコンパニオンの「頭」（A:\workspace\companion\、Python 3.15、Windows）。正の記録は docs\STATUS.md と docs\specs\SPEC-AGENT-002_v2.3。
-- テスト: unittest（pytest は使わない）。`python -m unittest discover -s companion\tests -p "test_*.py"`。今の基準 400 本 OK（2026-12-17、TASK-29 のあと）。
+- テスト: unittest（pytest は使わない）。`python -m unittest discover -s companion\tests -p "test_*.py"`。今の基準 405 本 OK（2026-12-28、TASK-17 の画面表示のあと）。
 - テストの約束: 新しいテストは直す前のコードで落ちること。既存のテストは書き換えない。書き込みは tests\ の下の一時フォルダー（tempfile.mkdtemp(dir=HERE)）だけ。ネットワーク、本物の Ollama・ComfyUI は使わない（MockLLM、偽の接続を使う）。skip は使わない。
 - テストの準備（2026-12-15、TASK-21）: 一時フォルダーに置く設定やファイルは、既存の読み込みの決まりに合わせる。例: 施設の yaml はファイル名と中の id を同じにする（違うと facilities.py が FacilityError を出し、頭は起動の時点で止まる。R2e-6 の止め方で、正しい動き）。
 - 安全の約束（壊さない）: 門（gate.py と paths.yaml）を通らない書き込みをしない。外部の文章とエラーの本文を LLM に渡さない（理由の語だけ、SPEC-GATE-006）。L1 は承認カードを通す。施設名をコードに書かない。null の値を作らない（実測前の数を作らない）。
@@ -224,6 +224,8 @@
 - 次（r8 の次、2026-12-27。上にある「次」より新しい）: r9 の確認と採用 → VRM 1.0 にするかを決める → コンパニオンの画面に表示。
 - 結果（rig9〜rig10、2026-12-28）: r9 は、首をかしげた時に外した跡から髪の奥が見えたので不採用。r8 の面を残して段を内側へ寄せた r10 を採用版にした（VRM 0.x）。コードは scripts\task17_vrm\。詳細は STATUS「2026-12-28 TASK-17 髪 VRM」と docs\HANDOFF-20261228_TASK17髪VRM_r10.md。
 - 次（r10 の次、2026-12-28。上にある「次」より新しい）: VRM 1.0 にするかを決める → コンパニオンの画面に表示。
+- 結果（画面表示、2026-12-28）: r10 を VRM 0.x のまま、コンパニオンの画面の右側に表示した（/avatar、テスト 405）。確かめたのは画面を出さない Edge と mock のモデル。VRM 1.0 に変えるかは未決だが、表示には要らなかった。詳細は STATUS「2026-12-28 TASK-17 コンパニオンの画面に r10 を表示」と docs\HANDOFF-20261228_TASK17画面表示.md。
+- 次（画面表示の次、2026-12-28。上にある「次」より新しい）: 指先が枠に収まるように映し方を直す → 普段の起動（companion_start.bat）で確かめる。
 - 種類: design
 - 目的・仕様:
   - 2026-12-14 の実機で、VRM の素材の4面図を頼むと4回別々に生成され、毎回違う絵になった。確かめたこと: comfy_generate は1回1枚でシードが毎回ランダム（tools_comfy.py 270 行目 secrets.randbelow）、画像は 832×1216 の縦長、ネガティブプロンプトが空、turnaround のタグがない、シャチが dolphin と訳された（orca が正しい）。

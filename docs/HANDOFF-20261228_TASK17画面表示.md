@@ -1,0 +1,42 @@
+# HANDOFF 2026-12-28 TASK-17 コンパニオンの画面に r10 を表示
+
+## 1. 現在地
+- r10（髪を入れた VRM、0.x）を、コンパニオンの画面の右側に表示した。
+- 次にすること: 会話の画面で両手の指先が枠の端にかかる件を直す → 普段の起動で確かめる。
+- TASK-17 のゴール（指示だけで VRM を作り、デスクトップに表示する）のうち、済んだのは表示の部分。TASK-17 は閉じていない。
+
+## 2. 作業の約束
+- 実行は AgentUser の PowerShell に & { ... } のブロック全文を貼って Enter するだけ。ユーザーは手作業できない。
+- 1回に添付してもらう絵は4枚まで。
+- docs を書き換える時は、先に実物の添付を頼む。推測で書かない。
+- 元ファイルは上書きしない。結果は results\ に BOM なし UTF-8 で残す。
+- 合格した髪の形、塗り、編み込み、髪留めは動かさない。
+
+## 3. 作ったもの
+- /avatar: VRM を表示するページ。会話の画面（console.html）に iframe で埋め込む。画面の幅が 700px 以下のときは出さない。
+- /avatar/model.vrm: head.yaml の avatar.vrm に書いた VRM を配る。他のサイトからの要求は 403、VRM でないファイルと設定なしは 404。
+- /vendor/<名前>: companion\vendor\ の決めた 6 ファイルだけを配る。
+- 部品: three 0.186.0 と three-vrm 3.7.0（MIT）。npm の公式の配布物をハッシュで照合して置いた。
+- テスト: companion\tests\test_avatar.py（5 本）。
+
+## 4. 確かめたこと
+- 新しい 5 本は直す前のコードで落ち、直したあと 405 本 OK。
+- Git に入った分だけを取り出したテストは通っていない（exit=1、Ran 405 tests）。原因は未確認。
+- 絵で見て、顔、髪、服に崩れはない。会話欄と入力欄に重ならない。
+- 記録のエラー: ConnectionResetError 3 件は、撮影の Edge が接続を切った時のものと推測。favicon.ico の 404 は、タブのアイコンがないため。どちらも表示には影響していない。
+
+## 5. 残り
+- 会話の画面では、両手の指先が右側の枠の端にかかる。
+- 普段の起動（companion_start.bat）とブラウザ、本物の LLM では見ていない。
+- VRM 1.0 に変えるかは未決。0.x のままで表示できている。
+- まばたき、口の動き、表情はこの作業の範囲に入れていない。
+- /avatar などの新しい入口は、SPEC-AGENT-002 にまだ書いていない。
+- 髪から背景に変わった画素の件（r10 の HANDOFF §3）は未確認のまま。
+
+## 6. ファイル
+- 表示する VRM: A:\workspace\avatars\noel_hair_r10.vrm（Git には入れない）
+  - 元: B:\outputs\3d\rig10_20261228-000152\noel_hair_r10.vrm
+  - SHA256: 38B1FDF8A7E9535E6CE6FFF3CB73261CE1594F358FED2F55AAFDDFF6316F8A20
+- コード: companion\server.py、console.html、config\head.yaml、vendor\、tests\test_avatar.py、アバターのページ。コミット番号は git log で見る。
+- 記録: results\task17_body1_20261228-001630.txt、results\task17_body1_commit_20261228-001843.txt
+- 髪と VRM の経緯: docs\HANDOFF-20261228_TASK17髪VRM_r10.md

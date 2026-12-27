@@ -1,16 +1,16 @@
 # STATUS - デスクトップAIコンパニオン
 
 - 最終更新: 2026-12-28
-- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c・R2e 済み。R2d で作るもの（heavy_job の記録、失敗の3点報告、滞在の3レベル）、区切りの見直し（2026-12-16）、VRAM の実測 TASK-05（2026-12-16。/free で ComfyUI が約 6.6GB 手放すことを確かめた。free_model_api は読む所を作るまで null のまま）は済み。TASK-18（理由の語）は決め（2026-12-16、DESIGN v0.20）、TASK-30 と TASK-29 で作った（2026-12-17、テスト 400）。ハーネスで選べる code タスクはない。残りは人が進める TASK-17（4面図。VRoid Studio 2.3.0 と Blender 5.3.1 は 2026-12-17 に A:\ へ入れた。TASK-05 の E は 2026-12-17 に測った。髪型の形は H44 で合格（2026-12-27）。縦のツヤは H46 で合格（2026-12-27）。サイドテールはなしに決定。髪の骨・重み・揺れと VRM 0.x の書き出しは r10 を採用版にして済み（2026-12-28）。次は VRM 1.0 にするかを決め、コンパニオンの画面に表示する。docs\HANDOFF-20261228_TASK17髪VRM_r10.md）→ TASK-06（帰還の演出。最初の返事 17.8 秒の実測あり）。進め方は 5AI ハーネス v2（docs\TASKS.md、ai_harness.bat）
-- コードの最終変更: TASK-29（2026-12-17、テスト 400）。コミット番号は git log で見る
+- 現在の段階: R2 道具をつなぐ。R2a・R2b・R2c・R2e 済み。R2d で作るもの（heavy_job の記録、失敗の3点報告、滞在の3レベル）、区切りの見直し（2026-12-16）、VRAM の実測 TASK-05（2026-12-16。/free で ComfyUI が約 6.6GB 手放すことを確かめた。free_model_api は読む所を作るまで null のまま）は済み。TASK-18（理由の語）は決め（2026-12-16、DESIGN v0.20）、TASK-30 と TASK-29 で作った（2026-12-17、テスト 400）。ハーネスで選べる code タスクはない。残りは人が進める TASK-17（4面図。VRoid Studio 2.3.0 と Blender 5.3.1 は 2026-12-17 に A:\ へ入れた。TASK-05 の E は 2026-12-17 に測った。髪型の形は H44 で合格（2026-12-27）。縦のツヤは H46 で合格（2026-12-27）。サイドテールはなしに決定。髪の骨・重み・揺れと VRM 0.x の書き出しは r10 を採用版にして済み（2026-12-28）。r10 は VRM 0.x のまま、コンパニオンの画面の右側に表示した（2026-12-28、テスト 405）。次は、指先が枠にかかる件の直しと、普段の起動での確認。docs\HANDOFF-20261228_TASK17画面表示.md）→ TASK-06（帰還の演出。最初の返事 17.8 秒の実測あり）。進め方は 5AI ハーネス v2（docs\TASKS.md、ai_harness.bat）
+- コードの最終変更: TASK-17 の画面表示（2026-12-28、テスト 405）。コミット番号は git log で見る
 - コミット（R1〜R2b）: R1a 29110cc、R1b 81ed817、R1c 14678e1、R1d cc61a1a、R2a c3b09f0（system プロンプトの日本語化、say のログ）、R2a-2 5ff1b97（読み込み時間）、R2b 52e816a（SPEC-AGENT-002 v2.1）、R2b-2（文書の片付け）。R2c 以降のコミットは各節に書く
 - 読み方: 冒頭の2節（この節と「次のチャットへ」）は今の状態に合わせて直す。下の日付つきの節は日付順（下ほど新しい）で、テストの本数や文書の版はその節を書いた時点のもの
 
 ## 次のチャットへ
 
-- 読む順番: docs\HANDOFF-20261228_TASK17髪VRM_r10.md（最新の現在地）→ docs\HANDOFF-20261227_TASK17髪VRM_r9.md → docs\HANDOFF-20261227_TASK17髪H46.md → docs\HANDOFF-20261227_TASK17髪H44.md → docs\HANDOFF-20261226_TASK17髪H22.md→ docs\HANDOFF-20261224_TASK17髪H10.md → docs\HANDOFF-20261217_3D導入とE計測.md→ docs\HANDOFF-20261216_TASK05完了.md → docs\HANDOFF-20261215_R2d区切り.md → docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§32 → DESIGN.md v0.20 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
+- 読む順番: docs\HANDOFF-20261228_TASK17画面表示.md（最新の現在地）→ docs\HANDOFF-20261228_TASK17髪VRM_r10.md → docs\HANDOFF-20261227_TASK17髪VRM_r9.md → docs\HANDOFF-20261227_TASK17髪H46.md → docs\HANDOFF-20261227_TASK17髪H44.md → docs\HANDOFF-20261226_TASK17髪H22.md→ docs\HANDOFF-20261224_TASK17髪H10.md → docs\HANDOFF-20261217_3D導入とE計測.md→ docs\HANDOFF-20261216_TASK05完了.md → docs\HANDOFF-20261215_R2d区切り.md → docs\HANDOFF-20261210_R2c3c3完了_3c4途中.md の §25〜§32 → DESIGN.md v0.20 → この STATUS.md（冒頭と下のほうの節）→ docs\specs\SPEC-AGENT-002_v2.3_エージェント本体仕様書.md
 - やりとりの決まりは HANDOFF-20261207 §0 と HANDOFF-20261210 §25〜§32 の「作業の約束」のとおり。追加: クリップボード方式では「コピーしたら PowerShell には貼らずに go だけ入力」と案内する。PowerShell 5.1 では -LiteralPath と -Include を一緒に使わない（-Include が効かない）
-- テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。400本 OK が基準（TASK-29、2026-12-17）。PowerShell から結果を取り込むときは cmd.exe /c の中で 2>&1 をまとめる
+- テスト: `$env:PYTHONDONTWRITEBYTECODE = '1'` のあと `python -m unittest discover -s A:\workspace\companion\tests -p "test_*.py"`。405本 OK が基準（TASK-17 の画面表示、2026-12-28）。PowerShell から結果を取り込むときは cmd.exe /c の中で 2>&1 をまとめる
 - テストの約束（全部のテスト）: 新しいテストは直す前のコードで落ちることを先に確かめる（落ちなければテストのほうを直す）。既存のテストを通すためにテストを書き換えない（変えるなら理由を先に説明する）。「全部通った」は壊していない確認で、新しい動きの確認ではない。実際に渡るもの（LLM へのメッセージ、ファイル、イベント）を見て確かめる。合格の本数は前の結果から引き継がず毎回足し算で出す（読み込めないテストファイルは中が何本でも1件と数えられる）
 - ダンプの約束: 確認に要る表示はアシスタントがスクリプトで作り、results\ に BOM なしの UTF-8 で保存して添付してもらう（BOM つきだと添付で日本語が消える）。途中で止まっても finally で残す。日本語が消えた結果から数字や意味を読まない。ファイルの場所は決めつけず git ls-files で探す。PowerShell で git の出力を読むときは [Console]::OutputEncoding を UTF-8 にし、ls-files には -c core.quotepath=false を付ける（日本語のファイル名が化けてダンプが止まった、2026-12-15）
 - 頭の起動: デスクトップの companion_start.bat（Ollama 11435 の確認 → ComfyUI 8188 → 頭 8770 → ブラウザ）。手で起動するなら A:\workspace\companion で python server.py。止めるときは各ウィンドウで Ctrl+C（ダウンロード中・格納中は止めない）
@@ -965,3 +965,16 @@
 - VRM: B:\outputs\3d\rig10_20261228-000152\noel_hair_r10.vrm。コード: scripts\task17_vrm\。記録: results\task17_rig10_20261228-000152.txt
 - 詳細: docs\HANDOFF-20261228_TASK17髪VRM_r10.md
 - 次: VRM 1.0 にするかを決める → コンパニオンの画面に表示
+
+## 2026-12-28 TASK-17 コンパニオンの画面に r10 を表示
+
+- 済: 画面の右側に r10 を表示した（VRM 0.x のまま）。会話の画面とは別のページ /avatar を iframe で埋め込み、会話の側のスクリプトの制限（CSP）は緩めていない。
+- 部品: three 0.186.0 と three-vrm 3.7.0（どちらも MIT）を companion\vendor\ に置いた。表示のときに外部からは読み込まない。
+- 見せ方: 揺れを 2 秒進めてから見せる。腕は 70 度下ろす。
+- VRM の場所: head.yaml の avatar.vrm。実物は A:\workspace\avatars\noel_hair_r10.vrm で、Git には入れない。
+- テスト: 新しい 5 本は直す前のコードで落ち、直したあと 405 本 OK。Git に入った分だけを取り出したテストは通っていない（exit=1、Ran 405 tests）。原因は未確認。
+- 確かめたのは画面を出さない Edge と mock のモデル。普段の起動（companion_start.bat）とブラウザではまだ見ていない。
+- 残り: 会話の画面では、両手の指先が枠の端にかかる。
+- 教訓: コミットするファイルを手で並べると漏れうる。コミットのあとに、Git に入った分だけを取り出してテストする。
+- 記録: results\task17_body1_20261228-001630.txt。詳細: docs\HANDOFF-20261228_TASK17画面表示.md
+- 次: 指先が収まるように映し方を直す → 普段の起動で確かめる
