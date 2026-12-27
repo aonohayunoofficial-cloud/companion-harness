@@ -121,6 +121,40 @@ async function main() {
   document.body.dataset.joints = String(joints.length);
   document.body.dataset.state = "ready";
 
+  // Blink. Intent: a face that never blinks looks like a still picture. The gap is random
+  // so it does not look mechanical, and it is counted in steps like the hair. The eyes stay
+  // shut for at least 4 steps because a slow frame runs up to 4 steps at once.
+  const face = vrm.expressionManager;
+  const canBlink = Boolean(face && face.getExpression("blink"));
+  const SHUT = 4;
+  const HOLD = 4;
+  const OPEN = 8;
+  const gap = () => Math.round((2 + Math.random() * 4) / DT);
+  let wait = gap();
+  let phase = 0;
+  let blinks = 0;
+  const lidNow = () => {
+    if (wait > 0) { wait--; return 0; }
+    phase++;
+    if (phase <= SHUT) return phase / SHUT;
+    if (phase <= SHUT + HOLD) return 1;
+    if (phase < SHUT + HOLD + OPEN) return 1 - (phase - SHUT - HOLD) / OPEN;
+    phase = 0;
+    wait = gap();
+    blinks++;
+    document.body.dataset.blinks = String(blinks);
+    return 0;
+  };
+  let shown = -1;
+  const blink = () => {
+    if (!canBlink) return;
+    const lid = lidNow();
+    if (lid === shown) return;
+    shown = lid;
+    face.setValue("blink", lid);
+    document.body.dataset.lid = String(lid);
+  };
+
   // Fixed steps: the spring settings were tuned at 60 steps per second.
   let last = performance.now();
   let rest = 0;
@@ -128,7 +162,7 @@ async function main() {
     rest = Math.min(rest + (now - last) / 1000, DT * 4);
     last = now;
     let moved = false;
-    while (rest >= DT) { step(); rest -= DT; moved = true; }
+    while (rest >= DT) { blink(); step(); rest -= DT; moved = true; }
     if (moved) renderer.render(scene, cam);
     requestAnimationFrame(frame);
   };
