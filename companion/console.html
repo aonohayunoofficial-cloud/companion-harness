@@ -385,8 +385,18 @@ function addImage(e) {
   logEl.appendChild(img);
 }
 
+// TASK-17: only the character's own words move the mouth, not errors or tool results.
+const SPOKEN = ["reply", "cannot_do", "confirm", "report"];
+function talk(e) {
+  if (!SPOKEN.includes(e.kind || "reply")) return;
+  const f = document.getElementById("avatar");
+  if (f && f.contentWindow) {
+    f.contentWindow.postMessage({ type: "talk", text: String(e.text).slice(0, 2000) }, location.origin);
+  }
+}
+
 function handle(e) {
-  if (e.type === "say") { if ((e.kind || "reply") === "reply") rich(e.text); else line(e.text, e.kind); }
+  if (e.type === "say") { talk(e); if ((e.kind || "reply") === "reply") rich(e.text); else line(e.text, e.kind); }
   else if (e.type === "user_message") line("you: " + e.text, "you");
   else if (e.type === "state") {
     for (const k of ["model", "busy", "thinking"]) if (k in e) st[k] = e[k];

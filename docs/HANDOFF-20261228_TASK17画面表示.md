@@ -2,7 +2,7 @@
 
 ## 1. 現在地
 - r10（髪を入れた VRM、0.x）を、コンパニオンの画面の右側に表示した。
-- 普段の起動（companion_start.bat）と本物の LLM で確かめた。次にすること: まばたき（まず r10 に入っている表情の項目を調べる）→ 口の動き → 表情。
+- 普段の起動（companion_start.bat）と本物の LLM で確かめた。まばたきと口の動きも付けた。次にすること: 表情（いつ、どの表情にするかを先に決める）。
 - TASK-17 のゴール（指示だけで VRM を作り、デスクトップに表示する）のうち、済んだのは表示の部分。TASK-17 は閉じていない。
 
 ## 2. 作業の約束
@@ -18,7 +18,9 @@
 - /vendor/<名前>: companion\vendor\ の決めた 6 ファイルだけを配る。
 - 部品: three 0.186.0 と three-vrm 3.7.0（MIT）。npm の公式の配布物をハッシュで照合して置いた。
 - 映す範囲: 頭の上から腰までを基本にし、指先が入らないときは引いて映す。枠の大きさが変わると計算し直す。
-- テスト: companion\tests\test_avatar.py（5 本）。
+- まばたき: 2〜6 秒おき、1回約 0.3 秒。
+- 口の動き: 会話の画面が、キャラの言葉（reply・cannot_do・confirm・report）だけを /avatar へ渡す。かなはその音の形、漢字は仮の形。「お」は お 0.5＋う 0.7 で、その間だけ上の歯を隠す（ユーザーが選んだ形）。音声をつないだら、声に合わせる形に置き換える。
+- テスト: companion\tests\test_avatar.py（5 本）、test_avatar_blink.py（1 本）、test_avatar_mouth.py（3 本）。全部で 409 本 OK。
 
 ## 4. 確かめたこと
 - 新しい 5 本は直す前のコードで落ち、直したあと 405 本 OK。
@@ -30,7 +32,7 @@
 - 指先の位置は、指の最後の2つの関節から推定している。端までの余白は会話の画面で約 20 px、/avatar だけで約 36 px（推定の値）。
 - 普段の起動で、最初の返事は 81.0 秒だった（許容）。測ったのは1回だけで、内訳と2通目以降の速さは測っていない。
 - VRM は当面 0.x のままにする（2026-12-28 の決め）。0.x でできないことが必要になったら見直す。
-- まばたき、口の動き、表情はまだない（次の作業）。
+- 表情はまだない（次の作業）。まばたきと口の動きは、普段の起動と本物の LLM の返事ではまだ見ていない。
 - 指示だけで VRM を作る流れはまだない。TASK-17 のゴールの残り。
 - /avatar などの新しい入口は、SPEC-AGENT-002 にまだ書いていない。
 - 髪から背景に変わった画素の件（r10 の HANDOFF §3）は未確認のまま。
@@ -40,5 +42,5 @@
   - 元: B:\outputs\3d\rig10_20261228-000152\noel_hair_r10.vrm
   - SHA256: 38B1FDF8A7E9535E6CE6FFF3CB73261CE1594F358FED2F55AAFDDFF6316F8A20
 - コード: companion\server.py、console.html、config\head.yaml、vendor\、tests\test_avatar.py、アバターのページ。コミット番号は git log で見る。
-- 記録: results\task17_body1_20261228-001630.txt、results\task17_body2_20261228-002601.txt、results\task17_body1_commit_20261228-001843.txt、results\task17_body3_20261228-003317.txt
+- 記録: results\task17_body1_20261228-001630.txt、results\task17_body2_20261228-002601.txt、results\task17_body1_commit_20261228-001843.txt、results\task17_body3_20261228-003317.txt、results\task17_blink1_20261228-004128.txt、results\task17_mouth1_20261228-222342.txt、results\task17_mouth2_20261228-222700.txt、results\task17_mouth3_20261228-223220.txt
 - 髪と VRM の経緯: docs\HANDOFF-20261228_TASK17髪VRM_r10.md
