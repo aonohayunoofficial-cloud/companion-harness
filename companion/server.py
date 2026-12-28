@@ -171,7 +171,10 @@ class Hub:
         self.images_dir = ((getattr(head, "cfg", None) or {}).get("comfy") or {}).get("images_dir")
         self.avatar_path = ((getattr(head, "cfg", None) or {}).get("avatar") or {}).get("vrm")  # TASK-17
         voice_cfg = (getattr(head, "cfg", None) or {}).get("voice")
-        self.voice = Voice(voice_cfg) if voice_cfg else None  # TASK-17: starts on first use
+        # TASK-17: settings are read for every sentence, so a change works at once. No lock:
+        # the head replaces the whole dict, and waiting for a running turn would delay the voice.
+        self.voice = (Voice(voice_cfg, settings=lambda: (getattr(head, "state", None) or {}).get("voice"))
+                      if voice_cfg else None)  # TASK-17: starts on first use
         self.lock = threading.Lock()
         self.clients = set()
         self.clients_lock = threading.Lock()

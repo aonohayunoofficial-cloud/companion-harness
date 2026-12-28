@@ -37,6 +37,7 @@ avatar:
   vrm: 'A:\workspace\avatars\noel_hair_r10.vrm'
 
 # TASK-17: reads replies aloud on the CPU (the GPU is full with the LLM). Remove this section to turn it off
+# While this section exists, the LLM can also call voice_adjust (tools_voice.py)
 voice:
   python: 'A:\workspace\tools\irodori\Irodori-TTS\.venv\Scripts\python.exe'
   repo: 'A:\workspace\tools\irodori\Irodori-TTS'

@@ -144,6 +144,8 @@ def build_head(cfg_path=None, models_path=None, tools=None):
     if tools is None:  # R2c-3a: tools come from head.yaml "tools"
         from tools_comfy import make_tools
         tools = make_tools(cfg)
+        from tools_voice import make_voice_tools  # TASK-17: exists only with a voice section
+        tools.update(make_voice_tools(cfg))
     name, llm = load_llm(models_path or os.path.join(HERE, "config", "models.yaml"),
                          cfg["llm"]["timeout_s"])
     return Head(cfg, llm, name, tools)
@@ -490,6 +492,7 @@ class Head:
             res["record"] = "save_failed"
         screen = res.pop("screen", None)  # for the body only, never for the LLM
         upd = res.pop("download_update", None)  # R2c-3c-7: the head writes state, not the tool
+        voice = res.pop("voice_update", None)  # TASK-17: same rule for the voice settings
         ok = res.get("result") == "ok"
         if not ok and entry["decl"].get("external") and not SAFE_ERROR.fullmatch(str(res.get("error"))):
             res["error"] = "external_error"
@@ -505,6 +508,11 @@ class Head:
                        error=None if ok else res.get("error"), **info)
         if ok and isinstance(upd, dict) and entry.get("download_update"):
             self._apply_download_update(upd, entry["download_update"])
+        if ok and isinstance(voice, dict) and entry.get("voice_update"):
+            # TASK-17: a new dict each time, because the voice reads it from another thread
+            self.state["voice"] = dict(self.state.get("voice") or {}, **voice)
+            res["voice"] = self.state["voice"]  # the LLM learns the result of the merge
+            self.log_event("voice", **self.state["voice"])
         evs = []
         if gpu and not ok:  # TASK-03: tell the user once; res for the LLM is left as it is
             evs.append(self._gpu_report(res.get("error")))

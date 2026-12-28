@@ -18,6 +18,27 @@ MAX_TEXT = 200
 MAX_WAV = 50_000_000
 
 
+# TASK-17: what the user may ask for in the chat. The ends are the values the user listened to
+# and accepted as voice A (2026-12-29). Do not widen them without listening again.
+SPEEDS = {"slowest": 1.2, "slow": 1.1, "normal": 1.0, "fast": 0.92, "fastest": 0.85}  # length of the speech
+PITCHES = {"lowest": -1.5, "low": -0.75, "normal": 0.0, "high": 0.75, "highest": 1.5}  # semitones
+STYLES = {  # normal = the tag and style in head.yaml
+    "normal": {},
+    "calm": {"tag": "calm, gentle", "style": "落ち着いた、静かでやさしい会話。抑揚は控えめで、明瞭に話す。"},
+    "cheerful": {"tag": "cheerful, animated", "style": "明るく元気な会話。弾むようなリズムで、はきはきと話す。"},
+    "whisper": {"tag": "gentle, hushed", "style": "すぐ近くの相手に、ささやくように静かに話す。", "whisper": True},
+    "playful": {"tag": "playful, teasing", "style": "親しい相手を軽くからかう、遊び心のある会話。明瞭に話す。"},
+}
+
+
+def tune(settings) -> dict:
+    """Setting words -> values for the worker. An unknown word means normal, so a damaged state
+    file cannot stop the voice."""
+    s = settings if isinstance(settings, dict) else {}
+    return dict(STYLES.get(str(s.get("style")), {}), duration=SPEEDS.get(str(s.get("speed")), 1.0),
+                semitones=PITCHES.get(str(s.get("pitch")), 0.0))
+
+
 def speakable(text: str) -> str:
     """Only what should be read aloud. Intent: [..] and <..> are commands for the speech
     model, so text from a reply must not carry them."""
@@ -31,10 +52,11 @@ def speakable(text: str) -> str:
 
 
 class Voice:
-    def __init__(self, cfg: dict, worker: str | None = None, retry_s: float = 30.0):
+    def __init__(self, cfg: dict, worker: str | None = None, retry_s: float = 30.0, settings=None):
         self.cfg = cfg
         self.worker = worker or os.path.join(HERE, "voice_worker.py")
         self.retry_s = retry_s
+        self.settings = settings or (lambda: None)  # TASK-17: gives the present setting words
         self.lock = threading.Lock()  # one sentence at a time
         self.proc = None
         self.retry_at = 0.0
@@ -86,7 +108,7 @@ class Voice:
             try:
                 if self.proc is None:
                     self._start()
-                data = self._ask({"text": text}, 60)["data"]
+                data = self._ask(dict(tune(self.settings()), text=text), 60)["data"]
                 return data if data.startswith(b"RIFF") else b""
             except (OSError, ValueError, KeyError) as e:
                 self.failure = type(e).__name__
