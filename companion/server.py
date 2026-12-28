@@ -16,6 +16,8 @@ import threading
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from voice import Voice, speakable
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_MESSAGE = 1 << 20
@@ -168,6 +170,8 @@ class Hub:
         self.console_path = console_path
         self.images_dir = ((getattr(head, "cfg", None) or {}).get("comfy") or {}).get("images_dir")
         self.avatar_path = ((getattr(head, "cfg", None) or {}).get("avatar") or {}).get("vrm")  # TASK-17
+        voice_cfg = (getattr(head, "cfg", None) or {}).get("voice")
+        self.voice = Voice(voice_cfg) if voice_cfg else None  # TASK-17: starts on first use
         self.lock = threading.Lock()
         self.clients = set()
         self.clients_lock = threading.Lock()
@@ -375,6 +379,8 @@ class Hub:
         self._stop.set()
         if self._ticker:
             self._ticker.join(2)
+        if self.voice is not None:
+            self.voice.stop()
         fn = getattr(self.head, "shutdown_background", None)
         if fn is not None:
             fn(5.0)
@@ -427,6 +433,34 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/vendor/") and path[8:] in VENDOR_FILES:
             return self._vendor(path[8:])
         return self._send(404, "text/plain; charset=utf-8", b"not found")
+
+    def do_POST(self):
+        """TASK-17: POST /voice {"text"} -> WAV. Only this server's own page may ask."""
+        self.close_connection = True
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if not 0 <= n <= 8192:
+            return self._send(413, "text/plain; charset=utf-8", b"too large")
+        raw = self.rfile.read(n)
+        port = self.server.server_address[1]
+        if self.headers.get("Origin") not in ("http://127.0.0.1:%d" % port, "http://localhost:%d" % port):
+            return self._send(403, "text/plain; charset=utf-8", b"forbidden origin")
+        voice = self.server.hub.voice
+        if self.path != "/voice" or voice is None:
+            return self._send(404, "text/plain; charset=utf-8", b"not found")
+        try:
+            msg = json.loads(raw)
+        except ValueError:
+            msg = None
+        if not isinstance(msg, dict) or not isinstance(msg.get("text"), str):
+            return self._send(400, "text/plain; charset=utf-8", b"bad request")
+        text = speakable(msg["text"])
+        data = voice.make(text) if text else b""
+        if text and not data:
+            return self._send(503, "text/plain; charset=utf-8", b"no voice")
+        return self._send(200, "audio/wav", data, IMAGE_HEADERS)
 
     def _avatar_page(self):
         """The page that draws the VRM (TASK-17). Separate from the console to keep its CSP strict."""
@@ -534,6 +568,8 @@ def main():
     head = build_head()
     port = int(head.cfg["port"])
     srv = make_server(head, port)
+    if srv.hub.voice is not None:
+        srv.hub.voice.warm()  # TASK-17
     print("head ready: model=%s url=http://127.0.0.1:%d/" % (head.model_name, port), flush=True)
     try:
         srv.serve_forever()

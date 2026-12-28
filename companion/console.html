@@ -34,7 +34,7 @@ body { box-sizing: border-box; padding-right: 36vw; }
 <div id="status">connecting</div>
 <div id="log"></div>
 <div id="approvals"></div>
-<div id="bar"><input id="text" autocomplete="off"><button id="send">Send</button></div>
+<div id="bar"><input id="text" autocomplete="off"><button id="send">Send</button><button id="voice"></button></div>
 <iframe id="avatar" src="/avatar" title="avatar"></iframe>
 <script>
 "use strict";
@@ -53,7 +53,8 @@ function line(text, cls) {
 function showStatus() {
   document.getElementById("status").textContent =
     (st.connected ? "connected" : "disconnected") + " | model: " + st.model +
-    (st.thinking ? " | thinking" : "") + (st.busy ? " | busy" : "");
+    (st.thinking ? " | thinking" : "") + (st.busy ? " | busy" : "") +
+    (voice.on && voice.bad ? " | voice: error" : "");
 }
 
 function send(obj) {
@@ -389,15 +390,133 @@ function addImage(e) {
 const SPOKEN = ["reply", "cannot_do", "confirm", "report"];
 function talk(e) {
   if (!SPOKEN.includes(e.kind || "reply")) return;
+  if (voice.on) speak(String(e.text).slice(0, 2000));
+  else moveMouth(e);
+}
+
+// Without a voice the mouth follows the letters.
+function moveMouth(e) {
   const f = document.getElementById("avatar");
   if (f && f.contentWindow) {
     f.contentWindow.postMessage({ type: "talk", text: String(e.text).slice(0, 2000) }, location.origin);
   }
 }
 
+// TASK-17: the voice. Sentences are made one by one and played as soon as each is ready.
+const VOICE_LIMIT = 400;
+const voice = { on: localStorage.getItem("voice") !== "off", ctx: null, node: null, gen: 0,
+  making: Promise.resolve(), playing: Promise.resolve(), played: 0, bad: false };
+
+function toAvatar(msg) {
+  const f = document.getElementById("avatar");
+  if (f && f.contentWindow) f.contentWindow.postMessage(msg, location.origin);
+}
+
+function wakeAudio() {
+  // Browsers allow sound only after a click or a key, so this also runs when text is sent.
+  if (!voice.on) return;
+  if (!voice.ctx) voice.ctx = new AudioContext();
+  if (voice.ctx.state !== "running") voice.ctx.resume().catch(() => {});
+}
+
+function hush() {
+  voice.gen++;
+  if (voice.node) voice.node.stop();
+  toAvatar({ type: "hush" });
+}
+
+function pieces(text) {
+  const out = [];
+  let fence = false;
+  let used = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    if (/^\s*```/.test(raw)) { fence = !fence; continue; }
+    if (fence || /^\s*\|/.test(raw)) continue;
+    const row = raw.replace(/https?:\/\/[^\s)）」]+/g, "");
+    for (const s of row.match(/[^。！？!?]+[。！？!?]*/g) || []) {
+      for (let i = 0; i < s.length; i += 120) {
+        const p = s.slice(i, i + 120);
+        if (!p.trim()) continue;
+        if (used + p.length > VOICE_LIMIT) return out;
+        used += p.length;
+        out.push(p);
+      }
+    }
+  }
+  return out;
+}
+
+async function fetchVoice(part) {
+  const r = await fetch("/voice", { method: "POST", body: JSON.stringify({ text: part }) });
+  if (!r.ok) throw new Error("voice " + r.status);
+  return r.arrayBuffer();
+}
+
+async function playOne(part, data, gen) {
+  wakeAudio();
+  const ctx = voice.ctx;
+  const buf = await ctx.decodeAudioData(data);
+  for (let i = 0; i < 30 && ctx.state !== "running"; i++) await new Promise((r) => setTimeout(r, 100));
+  if (gen !== voice.gen) return;
+  if (ctx.state !== "running") throw new Error("sound is blocked");
+  const node = ctx.createBufferSource();
+  const meter = ctx.createAnalyser();
+  meter.fftSize = 1024;
+  node.buffer = buf;
+  node.connect(meter);
+  meter.connect(ctx.destination);
+  const wave = new Float32Array(meter.fftSize);
+  const ended = new Promise((r) => { node.onended = r; });
+  let live = true;
+  const watch = () => {
+    if (!live) return;
+    meter.getFloatTimeDomainData(wave);
+    let sum = 0;
+    for (const v of wave) sum += v * v;
+    toAvatar({ type: "level", value: Math.sqrt(sum / wave.length) });
+    requestAnimationFrame(watch);
+  };
+  voice.node = node;
+  node.start();
+  voice.played++;
+  toAvatar({ type: "voice", text: part, seconds: buf.duration });
+  watch();
+  await ended;
+  live = false;
+  voice.node = null;
+  toAvatar({ type: "hush" });
+}
+
+function speak(text) {
+  const gen = voice.gen;
+  for (const part of pieces(text)) {
+    const got = voice.making
+      .then(() => (gen === voice.gen ? fetchVoice(part) : null))
+      .then((data) => ({ data }), (error) => ({ error }));
+    voice.making = got;
+    voice.playing = voice.playing.then(async () => {
+      const r = await got;
+      if (gen !== voice.gen) return;
+      try {
+        if (r.error) throw r.error;
+        if (r.data && r.data.byteLength) await playOne(part, r.data, gen);
+        voice.bad = false;
+      } catch (err) {
+        voice.bad = true;
+        moveMouth({ text: part });
+      }
+      showStatus();
+    });
+  }
+}
+
+function showVoiceButton() {
+  document.getElementById("voice").textContent = voice.on ? "声: オン" : "声: オフ";
+}
+
 function handle(e) {
   if (e.type === "say") { talk(e); if ((e.kind || "reply") === "reply") rich(e.text); else line(e.text, e.kind); }
-  else if (e.type === "user_message") line("you: " + e.text, "you");
+  else if (e.type === "user_message") { hush(); line("you: " + e.text, "you"); }
   else if (e.type === "state") {
     for (const k of ["model", "busy", "thinking"]) if (k in e) st[k] = e[k];
     showStatus();
@@ -423,11 +542,20 @@ function sendText() {
   const t = document.getElementById("text");
   const v = t.value.trim();
   if (!v) return;
+  wakeAudio();
   send({ type: "user_message", text: v });
   t.value = "";
 }
 
 document.getElementById("send").onclick = sendText;
+document.getElementById("voice").onclick = () => {
+  voice.on = !voice.on;
+  localStorage.setItem("voice", voice.on ? "on" : "off");
+  if (voice.on) wakeAudio(); else hush();
+  showVoiceButton();
+  showStatus();
+};
+showVoiceButton();
 document.getElementById("text").addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && !ev.isComposing) sendText();
 });

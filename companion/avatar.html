@@ -155,9 +155,9 @@ async function main() {
     document.body.dataset.lid = String(lid);
   };
 
-  // Mouth. Intent: there is no voice yet, so the shapes come from the kana in the reply.
-  // The reading of kanji is unknown here, so kanji only cycle through shapes. When a voice
-  // is connected, this part is replaced by one that follows the sound.
+  // Mouth. The shapes come from the kana in the reply. The reading of kanji is unknown here,
+  // so kanji only cycle through shapes. With a voice, the opening follows the loudness of
+  // the sound and the shapes are spread over its length.
   const KANA = {
     aa: "あかさたなはまやらわがざだばぱぁゃ",
     ih: "いきしちにひみりぎじぢびぴぃ",
@@ -213,14 +213,20 @@ async function main() {
   let beat = 0;
   let sound = "";
   let talks = 0;
+  let spoken = null;
+  let level = 0;
   const mouth = () => {
     if (!talking) return;
-    if (beat === 0) {
+    if (spoken) {
+      const at = (performance.now() - spoken.start) / 1000 / spoken.seconds;
+      const next = spoken.seq[Math.min(spoken.seq.length - 1, Math.floor(at * spoken.seq.length))];
+      if (next !== sound) { sound = next; document.body.dataset.mouth = sound; }
+    } else if (beat === 0) {
       sound = queue.length ? queue.shift() : "";
       document.body.dataset.mouth = sound;
     }
     // Close a little at the end of each beat so repeated vowels still move.
-    const full = beat < MORA - 2 ? 1 : 0.5;
+    const full = spoken ? (level < 0.012 ? 0 : Math.min(1, level * 8)) : (beat < MORA - 2 ? 1 : 0.5);
     const goals = sound === "oh" ? { oh: 0.5 * full, ou: 0.7 * full, teeth: 1 }
       : { [sound]: WIDE * full };
     beat = (beat + 1) % MORA;
@@ -232,7 +238,7 @@ async function main() {
       if (v > 0) still = false;
       if (v !== amount[s]) setPart(s, v);
     }
-    if (still && sound === "" && !queue.length) {
+    if (!spoken && still && sound === "" && !queue.length) {
       talking = false;
       beat = 0;
       talks++;
@@ -242,7 +248,18 @@ async function main() {
   addEventListener("message", (ev) => {
     if (ev.source !== parent || ev.origin !== location.origin) return;
     const d = ev.data;
-    if (!d || d.type !== "talk" || typeof d.text !== "string") return;
+    if (!d) return;
+    if (d.type === "level") { level = Number(d.value) || 0; return; }
+    if (d.type === "hush") { spoken = null; queue = []; level = 0; beat = 0; return; }
+    if ((d.type !== "talk" && d.type !== "voice") || typeof d.text !== "string") return;
+    if (d.type === "voice") {
+      const seq = shapesOf(d.text);
+      while (seq.length && seq[seq.length - 1] === "") seq.pop();
+      spoken = { seq: seq.length ? seq : ["aa"], start: performance.now(),
+        seconds: Math.max(0.1, Number(d.seconds) || 0) };
+      talking = true;
+      return;
+    }
     queue = queue.concat(shapesOf(d.text)).slice(0, LIMIT);
     if (queue.length) talking = true;
   });

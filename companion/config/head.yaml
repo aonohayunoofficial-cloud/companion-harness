@@ -35,3 +35,14 @@ comfy:
 # TASK-17: the body shown in the browser. Read by server.py only
 avatar:
   vrm: 'A:\workspace\avatars\noel_hair_r10.vrm'
+
+# TASK-17: reads replies aloud on the CPU (the GPU is full with the LLM). Remove this section to turn it off
+voice:
+  python: 'A:\workspace\tools\irodori\Irodori-TTS\.venv\Scripts\python.exe'
+  repo: 'A:\workspace\tools\irodori\Irodori-TTS'
+  hf_home: 'A:\workspace\tools\irodori\hf'
+  model: 'Aratako/Irodori-TTS-v5-Small-MF'
+  ref: 'A:\workspace\refaudio\noel_voice_A.wav'   # voice A, picked by the user
+  tag: 'gentle, cheerful'
+  style: '親しい相手に話す、自然でやさしい会話。普通の速さで、明瞭に話す。'
+  log: 'A:\logs\voice_worker.log'
