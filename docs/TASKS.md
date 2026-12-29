@@ -2,7 +2,7 @@
 
 ## 共通前提（ハーネスが毎回添付する）
 - プロジェクト: デスクトップAIコンパニオンの「頭」（A:\workspace\companion\、Python 3.15、Windows）。正の記録は docs\STATUS.md と docs\specs\SPEC-AGENT-002_v2.3。
-- テスト: unittest（pytest は使わない）。`python -m unittest discover -s companion\tests -p "test_*.py"`。今の基準 438 本 OK（2026-12-30、TASK-17 の性格の組み込みのあと）。
+- テスト: unittest（pytest は使わない）。`python -m unittest discover -s companion\tests -p "test_*.py"`。今の基準 441 本 OK（2026-12-30、TASK-17 の口調の見直しのあと）。
 - テストの約束: 新しいテストは直す前のコードで落ちること。既存のテストは書き換えない。書き込みは tests\ の下の一時フォルダー（tempfile.mkdtemp(dir=HERE)）だけ。ネットワーク、本物の Ollama・ComfyUI は使わない（MockLLM、偽の接続を使う）。skip は使わない。
 - テストの準備（2026-12-15、TASK-21）: 一時フォルダーに置く設定やファイルは、既存の読み込みの決まりに合わせる。例: 施設の yaml はファイル名と中の id を同じにする（違うと facilities.py が FacilityError を出し、頭は起動の時点で止まる。R2e-6 の止め方で、正しい動き）。
 - 安全の約束（壊さない）: 門（gate.py と paths.yaml）を通らない書き込みをしない。外部の文章とエラーの本文を LLM に渡さない（理由の語だけ、SPEC-GATE-006）。L1 は承認カードを通す。施設名をコードに書かない。null の値を作らない（実測前の数を作らない）。
@@ -252,6 +252,18 @@
   - 決めたら合格条件つきの code のタスクにする。
 - 完了条件:
   - 決めたことが DESIGN.md か SPEC に書かれ、必要なら code のタスクが足される。
+
+### - [ ] TASK-31: GPU が重い時に譲って休憩し、ボタンで戻る
+- 種類: manual
+- 目的・仕様:
+  - DESIGN.md の「v0.29 追記」と、SPEC-CHAR-004 v1.27 の SPEC-UI-054〜060。食い違えば DESIGN を正とする。
+  - 段階1: GPU の使用率と起動したソフトを見る部品。ゲーム中と OBS の値を測り、線を決める。
+  - 段階2: 譲る → 休憩 → 約5分落ち着いたら聞く → ボタンで復帰。休憩中は LLM を読み込まない。
+  - 段階3: VRM の休む姿勢と、Windows の通知。
+  - 段階4: 譲る・休憩中・復帰の準備済みセリフ（性格ごとに8〜10本、声を聞いて決める）。
+- 完了条件:
+  - ゲームを起動すると譲り、終わって約5分で聞かれ、押すと戻ることを、ユーザーが実機で確かめる。
+  - Steam を開いただけでは譲らない。自分の絵の生成と LLM では譲らない。
 
 ## PM 追加（未承認）
 
