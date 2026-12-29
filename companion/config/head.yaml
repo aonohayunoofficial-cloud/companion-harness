@@ -48,3 +48,10 @@ voice:
   tag: 'gentle, cheerful'
   style: '親しい相手に話す、自然でやさしい会話。普通の速さで、明瞭に話す。'
   log: 'A:\logs\voice_worker.log'
+
+# TASK-17: the personality at the first start (config\personas.yaml). A change made in the chat is
+# saved in current.json and wins over this. Remove this section to turn it off
+persona:
+  name: '優しい'
+  first_person: '私'
+  drift: 'normal'            # few | normal | many: how often the other side shows

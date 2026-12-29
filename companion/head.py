@@ -23,6 +23,7 @@ from store import Approvals, CurrentState, JsonlLog, atomic_write_json, now_loca
 from turn import build_messages, strip_thinking
 import faces
 import inventory
+import persona
 import timectx
 from model_install import name_ok as _name_ok
 
@@ -201,6 +202,7 @@ class Head:
         self.faces_on = bool((cfg.get("avatar") or {}).get("vrm"))
         if self.faces_on:
             self.system_prompt += faces.RULE
+        self.persona = persona.Persona(cfg.get("persona"))  # TASK-17: off without the section
         self.state = self._load_or_migrate()
         # R2c-3c-2: one background job (download) at a time. The server replaces emit / run_locked.
         self.bg = None
@@ -365,7 +367,8 @@ class Head:
         self.log_event("user_message", text=text)
         self._stay_touch()  # TASK-21: a user message is an operation for the idle check
         self._stay_ran = False  # TASK-21: this turn has not started a gpu_job yet
-        out += self._run_turn(text)
+        done = self._persona_command(text)  # TASK-17: changed by the code, not the LLM
+        out += self._run_turn(text) if done is None else done
         self._stay_after_turn()  # TASK-21: conversation count after the turn; events unchanged
         return out
 
@@ -373,12 +376,15 @@ class Head:
         profile = _read_text(os.path.join(self.memory_dir, "profile.md"))
         project = (_read_text(os.path.join(self.memory_dir, "projects", self.project + ".md"))
                    if self.project else "")
-        cur = {k: v for k, v in self.state.items() if k not in ("recent_failures", "last_user_at")}
+        cur = {k: v for k, v in self.state.items() if k not in ("recent_failures", "last_user_at", "persona")}
         now = self.clock()  # 2026-12-11: the LLM gets the current and elapsed time (timectx)
         block = timectx.now_block(now, cur, self.state.get("last_user_at"))
         self.state["last_user_at"] = now.isoformat(timespec="seconds")
         base = build_messages(self.system_prompt, profile, project, self.history, cur,
                               self.state["recent_failures"], user_text, block)
+        if self.persona.on:  # TASK-17: this call only, never saved in the history
+            base, picked = self.persona.apply(base, self.state.get("persona"))
+            self.log_event("persona", **picked)
         if self.faces_on:  # TASK-17: this call only, never saved in the history
             base = faces.remind(base)
         specs = self._tool_specs()
@@ -409,6 +415,8 @@ class Head:
                     retried = True
                     continue
                 clean["content"] = EMPTY_LINE
+            if self.persona.on and not clean.get("tool_calls"):
+                clean = self._better_reply(sent, specs, clean, user_text)  # TASK-17
             if draw_failed and self.faces_on and not clean.get("tool_calls"):
                 # TASK-17: a happy face after a failed picture means the LLM misread the result
                 if faces.read(clean["content"], "reply")[1].get("face") in ("smile", "shy"):
@@ -442,6 +450,44 @@ class Head:
         self._trim_history()
         self._save_state()
         return events
+
+    # ---- personality (TASK-17, persona.py)
+    def _persona_command(self, text: str):
+        """Change a personality setting by fixed words. None = an ordinary message."""
+        found = self.persona.command(text) if self.persona.on else None
+        if found is None:
+            return None
+        change, line = found
+        if change:  # the head is the only writer of the state
+            self.state["persona"] = dict(self.persona.now(self.state.get("persona")), **change)
+            self.log_event("persona_set", **self.state["persona"])
+        self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": line}]
+        self._trim_history()
+        self._save_state()
+        return [self.say(text=line, kind="reply")]
+
+    def _better_reply(self, sent: list, specs: list, first: dict, user_text: str) -> dict:
+        """Ask once more when a reply breaks the personality rules. The first reply is kept
+        unless the second is really better, so a correction never loses the answer."""
+        saved = self.state.get("persona")
+        heard = "\n".join([str(m.get("content")) for m in self.history if m["role"] == "user"][-4:]
+                          + [user_text])
+        used = sent[-1]["role"] == "tool"
+        why = self.persona.problems(first["content"], heard, saved, used)
+        if not why:
+            return first
+        better = False
+        second = first
+        try:
+            second = strip_thinking(self.llm.chat(
+                sent + [first, {"role": "user", "content": self.persona.again(why, saved)}], specs))
+            left = self.persona.problems(second["content"], heard, saved, used)
+            better = (not second.get("tool_calls") and len(left) < len(why)
+                      and bool(faces.TAG.sub("", second["content"]).strip()))
+        except Exception as e:  # keep the first reply; only the type name is logged
+            self.log_event("llm_error", model=self.model_name, error=type(e).__name__)
+        self.log_event("persona_retry", why=why, better=better)
+        return second if better else first
 
     # ---- tools
     def _call_tool(self, name: str, args: dict):
