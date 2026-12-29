@@ -27,6 +27,7 @@ comfy:
   max_nsfw_level: null       # null = no limit (12-08). minor / poi are always dropped
   comfy_port: 8188           # ComfyUI on 127.0.0.1 only (R2c-3b-2)
   workflow: 'workflows\sdxl_txt2img.json'
+  default_model: 'sdxl_animagine-xl-v3-1_v403131.safetensors'   # TASK-17: used when no model is named
   images_dir: 'B:\outputs\images'
   quarantine_dir: 'B:\quarantine'   # R2c-3c-2: downloads land here first (L1)
   civitai_token_file: 'A:\secrets\civitai_token.txt'   # R2c-3c-4: read by the head only. Not in paths.yaml, so tools cannot touch it

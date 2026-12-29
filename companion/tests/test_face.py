@@ -76,6 +76,18 @@ class FaceTests(unittest.TestCase):
             self.assertEqual((text, f["face"], f["face_level"]), want)
         self.assertEqual(faces.read("[face:shy]x", "tool_result"), ("[face:shy]x", {}))
 
+    def test_strong_tag(self):
+        """「強い」の書き方が少し崩れても読み取り、画面には出さない。"""
+        for raw in ("[face:cry strong] うん", "[cry strong] うん", "[cry: strong] うん", "[cry, strong]うん"):
+            text, f = faces.read(raw, "reply")
+            self.assertEqual((text, f["face"], f["face_level"]), ("うん", "cry", "strong"))
+
+    def test_strong_faces(self):
+        """弱い気持ちに強い形を混ぜるのは笑顔と照れだけ。軽い話で号泣させないため。"""
+        self.assertIn('const MIX = ["smile", "shy"];', page("avatar.html"))
+        self.assertIn("[face:cry strong]", faces.RULE)
+        self.assertIn("[face:cry strong]", faces.REMIND)
+
     def test_patterns(self):
         """どの気持ちにも 2 つ以上の形があり、LLM に教える名前と画面の名前がそろう。"""
         ids = re.findall(r'F\("([a-z]+)(\d+)"', page("avatar.html"))

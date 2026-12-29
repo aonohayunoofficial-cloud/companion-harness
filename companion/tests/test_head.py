@@ -214,7 +214,7 @@ class HeadTests(unittest.TestCase):
         self.assertEqual((cfg["port"], cfg["paths"]["state_dir"], cfg["paths"]["logs_dir"]),
                          (8770, "A:\\state", "A:\\logs"))
         name, llm = load_llm(os.path.join(ROOT, "config", "models.yaml"))
-        self.assertEqual(name, "glm-4.7-flash")
+        self.assertEqual(name, "qwen3.8:27b")
         self.assertIsInstance(llm, OllamaLLM)
         m = os.path.join(self.tmp, "m.yaml")
         with open(m, "w", encoding="utf-8") as f:

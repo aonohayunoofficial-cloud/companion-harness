@@ -108,6 +108,13 @@ def _args(raw) -> dict:
 
 
 SAFE_ERROR = re.compile(r"[A-Za-z_]{1,40}")
+# TASK-17: a failed picture must never be told as a finished one
+DRAW_FAILED_LINE = "ごめんなさい、絵は描けませんでした。"
+DRAW_FAILED_NOTE = ("\n(System note: the picture was NOT made. The user has no picture. If a different "
+                    "call can fix the error, try it once. Otherwise tell the user honestly that it "
+                    "could not be drawn, starting with [face:down]. Never say that it is done.)")
+# TASK-17: said when the LLM gives an empty answer twice, so the user is never left in silence
+EMPTY_LINE = "ごめんなさい、うまく返事ができませんでした。もう一度言ってもらえますか？"
 
 
 def _is_number(v) -> bool:
@@ -376,11 +383,16 @@ class Head:
             base = faces.remind(base)
         specs = self._tool_specs()
         rounds, events = [], []
+        retried = False
+        draw_failed = False
         limit = self.cfg["llm"]["max_tool_rounds"]
         for _ in range(limit):
             t0 = time.monotonic()
             try:
-                msg = self.llm.chat(base + rounds, specs)
+                sent = base + rounds
+                if draw_failed and self.faces_on:  # TASK-17: this call only, not in the history
+                    sent[-1] = dict(sent[-1], content=str(sent[-1].get("content") or "") + DRAW_FAILED_NOTE)
+                msg = self.llm.chat(sent, specs)
             except Exception as e:  # network or model error must not kill the head
                 # TASK-30: log only the type name; repr(e) can carry URLs or library text (same as TASK-22)
                 self.log_event("llm_error", model=self.model_name, error=type(e).__name__)
@@ -390,6 +402,18 @@ class Head:
                            thinking_chars=len(msg.get("thinking") or ""),
                            meta=getattr(self.llm, "last_meta", {}))
             clean = strip_thinking(msg)
+            if not clean.get("tool_calls") and not faces.TAG.sub("", clean["content"]).strip():
+                # TASK-17: an empty answer (or only a tag) is asked again once
+                self.log_event("empty_reply", model=self.model_name, retried=retried)
+                if not retried:
+                    retried = True
+                    continue
+                clean["content"] = EMPTY_LINE
+            if draw_failed and self.faces_on and not clean.get("tool_calls"):
+                # TASK-17: a happy face after a failed picture means the LLM misread the result
+                if faces.read(clean["content"], "reply")[1].get("face") in ("smile", "shy"):
+                    self.log_event("false_success", model=self.model_name)
+                    clean["content"] = "[face:down] " + DRAW_FAILED_LINE
             rounds.append(clean)
             calls = clean.get("tool_calls") or []
             if not calls:
@@ -401,6 +425,8 @@ class Head:
                 fn = c.get("function") or {}
                 name = str(fn.get("name", ""))
                 res, evs, ends = self._call_tool(name, _args(fn.get("arguments")))
+                if (self.tools.get(name) or {}).get("gpu_job"):
+                    draw_failed = res.get("result") in ("error", "denied")
                 rounds.append({"role": "tool", "tool_name": name,
                                "content": json.dumps(res, ensure_ascii=False)})
                 events += evs
@@ -409,7 +435,8 @@ class Head:
                 break
         else:
             self.log_event("round_limit", limit=limit)
-            events.append(self.say(text="(round limit reached)", kind="error"))
+            events.append(self.say(text=DRAW_FAILED_LINE if draw_failed else "(round limit reached)",
+                                   kind="error"))
         self.history.append({"role": "user", "content": user_text})
         self.history.extend(rounds)
         self._trim_history()

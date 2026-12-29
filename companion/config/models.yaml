@@ -3,7 +3,7 @@
 #   glm-4.7-flash | qwen3.6 | 'gemma4:26b' | 'qwen3.8:27b' (keep quotes) | mock
 # mock = fixed replies, no LLM call (gate/state/log tests)
 version: 1
-active: glm-4.7-flash
+active: 'qwen3.8:27b'
 ollama:
   base_url: 'http://127.0.0.1:11435'   # AgentUser. Never 11434.
   num_ctx: 16384                       # SPEC-LLM-002 range 16K-32K (provisional)

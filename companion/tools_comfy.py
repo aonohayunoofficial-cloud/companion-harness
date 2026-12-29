@@ -248,6 +248,7 @@ class GenerateTool:
         self.ck_dir = c.get("checkpoints_dir")
         wf = c.get("workflow") or os.path.join("workflows", "sdxl_txt2img.json")
         self.workflow = wf if os.path.isabs(wf) else os.path.join(HERE, wf)
+        self.default_model = c.get("default_model")  # TASK-17: used when no model is named
         self.timeout = float(c.get("gen_timeout_s") or 300)
         self.port = int(c.get("comfy_port") or 8188)
         self.client = client
@@ -275,8 +276,8 @@ class GenerateTool:
             return {"result": "error", "error": "list_failed"}
         names = [m["name"] for m in listed["models"]]
         model = args.get("model")
-        if model in (None, "") and len(names) == 1:
-            model = names[0]
+        if model in (None, ""):
+            model = names[0] if len(names) == 1 else self.default_model
         if not isinstance(model, str) or model not in names:
             return {"result": "error", "error": "unknown_model"}
         try:
@@ -752,7 +753,8 @@ def make_tools(cfg, fetch=None, client=None, download=None, verify=None, install
                      "path_args": {"out_dir": "write"}},
             "description": ("Draw one image with ComfyUI on this PC and save it. Takes about half a minute. "
                             "prompt: what to draw, in English words. negative: what to avoid (optional). "
-                            "model: a file name from comfy_list_models (optional when only one is installed). "
+                            "model: leave it out unless the user asks for a certain model; "
+                            "then a file name from comfy_list_models. "
                             "shape: portrait, landscape or square."),
             "parameters": {"type": "object", "properties": {
                 "prompt": {"type": "string", "description": "what to draw, English words"},

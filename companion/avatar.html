@@ -736,11 +736,16 @@ async function main() {
       glance = f.name === "shy" ? { m: goal.m, pose: goal.pose, here: false, wait: steps(0.7, 1.4) } : null;
       document.body.dataset.look = glance ? "away" : "";
     };
+    // The LLM almost never says strong, so some strong faces are mixed in where they are harmless.
+    // Crying is left out: loud crying over a small matter would look wrong.
+    const MIX = ["smile", "shy"];
+    const MIX_RATE = 0.25;
     const showFace = (d) => {
       if (d.name === "normal") { wearFace(NORMAL); return; }
       const all = FACES.filter((f) => f.name === d.name);
       const fresh = all.filter((f) => f.id !== lastOf[d.name]);
-      const fit2 = fresh.filter((f) => f.strong === undefined || f.strong === (d.level === "strong"));
+      const strong = d.level === "strong" || (MIX.includes(d.name) && Math.random() < MIX_RATE);
+      const fit2 = fresh.filter((f) => f.strong === undefined || f.strong === strong);
       const pool = fit2.length ? fit2 : fresh;
       const f = all.find((x) => x.id === d.id) || pool[Math.floor(Math.random() * pool.length)];
       if (!f) return;

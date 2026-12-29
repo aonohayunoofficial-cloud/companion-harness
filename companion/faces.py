@@ -8,7 +8,7 @@ import re
 
 NAMES = ("smile", "shy", "trouble", "down", "cry")
 # The LLM sometimes shortens [face:cry] to [cry], so both forms are read and removed.
-TAG = re.compile(r"\[\s*(?:face\b([^\]\n]{0,40})|((?:smile|shy|trouble|down|cry|normal)(?:\s+strong)?)\s*)\]\s*", re.I)
+TAG = re.compile(r"\[\s*(?:face\b([^\]\n]{0,40})|((?:smile|shy|trouble|down|cry|normal)(?:[\s:,]+strong)?)\s*)\]\s*", re.I)
 SORRY = re.compile("申し訳|ごめん|すみません")
 RULE = """
 
@@ -21,15 +21,18 @@ The user never sees the tag. Form: [face:NAME] or [face:NAME strong]
 - down: you failed or made a mistake, or the user is angry with you or scolds you
 - trouble: you are at a loss or cannot do what was asked
 - normal: everything else, such as facts, explanations and work talk
-Add strong only when the feeling is very strong. Never mention the face or the tag in the answer.
+Write [face:cry strong] when a person or a pet has died, or for another great loss. For smaller sadness
+write [face:cry] without strong. With the other names, add strong only when the feeling is very strong.
+Never mention the face or the tag in the answer.
 """
 # Placed right after the user's words, because a rule far above is easily forgotten.
 REMIND = """
 
-(System note, not written by the user. Begin the answer with one tag and do not mention it:
-[face:shy] fond words or praise for you / [face:cry] the user's sad news /
-[face:down] the user is angry with you, or you made a mistake / [face:smile] happy news or thanks /
-[face:trouble] you cannot do it / [face:normal] anything else)"""
+(System note, not written by the user. Answer the user's newest words above, not an earlier topic.
+Begin with one tag that fits those newest words and do not mention it:
+[face:shy] praise for you / [face:cry] sad news / [face:cry strong] a death /
+[face:down] the user is angry with you / [face:smile] happy news / [face:trouble] you cannot do it /
+[face:normal] anything else)"""
 
 
 def remind(messages: list) -> list:
