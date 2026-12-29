@@ -21,6 +21,7 @@ from gate import FailureBook, Gate, PathTable
 from llm import load_llm
 from store import Approvals, CurrentState, JsonlLog, atomic_write_json, now_local, read_json
 from turn import build_messages, strip_thinking
+import faces
 import inventory
 import timectx
 from model_install import name_ok as _name_ok
@@ -189,6 +190,10 @@ class Head:
                          [dict(t["decl"], name=n) for n, t in self.tools.items()],
                          FailureBook(read_json(self.failures_path, {})))
         self.system_prompt = _read_text(_resolve(cfg["system_prompt_file"]))
+        # TASK-17: without a body on the screen the LLM is not asked for a feeling
+        self.faces_on = bool((cfg.get("avatar") or {}).get("vrm"))
+        if self.faces_on:
+            self.system_prompt += faces.RULE
         self.state = self._load_or_migrate()
         # R2c-3c-2: one background job (download) at a time. The server replaces emit / run_locked.
         self.bg = None
@@ -216,6 +221,9 @@ class Head:
         """say event. The text is logged too (task12: report must match the log).
         TASK-03: extra fields (stage, error, next of a report) go to both the log and the event,
         so the log line and the event the user sees stay the same."""
+        if self.faces_on:  # TASK-17: the tag is removed here, so no line can show it
+            text, face = faces.read(text, kind)
+            extra = dict(face, **extra)
         self.log_event("say", text=text, say_kind=kind, **extra)  # TASK-03: same fields in the log
         return self.event("say", text=text, kind=kind, **extra)  # TASK-03: and in the event
 
@@ -364,6 +372,8 @@ class Head:
         self.state["last_user_at"] = now.isoformat(timespec="seconds")
         base = build_messages(self.system_prompt, profile, project, self.history, cur,
                               self.state["recent_failures"], user_text, block)
+        if self.faces_on:  # TASK-17: this call only, never saved in the history
+            base = faces.remind(base)
         specs = self._tool_specs()
         rounds, events = [], []
         limit = self.cfg["llm"]["max_tool_rounds"]
@@ -697,7 +707,8 @@ class Head:
         text = fn(status, dl) if fn else name + ": " + status
         out = [self.event("progress", job=job, tool=name, status=status,
                           done=dl.get("bytes") or 0, total=dl.get("size_bytes")),
-               self.say(text=text, kind="tool_result")]
+               self.say(text=text, kind="tool_result",
+                        **faces.failed(self.faces_on and not ok and not cancelled))]  # TASK-17
         if ok and stage == "download":
             out += self._offer_install()
         return out

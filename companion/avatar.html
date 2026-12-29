@@ -250,6 +250,7 @@ async function main() {
     const d = ev.data;
     if (!d) return;
     if (d.type === "level") { level = Number(d.value) || 0; return; }
+    if (d.type === "face") { showFace(d); return; }
     if (d.type === "hush") { spoken = null; queue = []; level = 0; beat = 0; return; }
     if ((d.type !== "talk" && d.type !== "voice") || typeof d.text !== "string") return;
     if (d.type === "voice") {
@@ -264,6 +265,570 @@ async function main() {
     if (queue.length) talking = true;
   });
 
+  // Faces. Intent: the same feeling should not always look the same, so each feeling has several
+  // patterns the user approved. One is picked at random, never the same twice in a row, and its
+  // strength and side vary a little. pose = head down, yaw, roll, eyes sideways, eyes down (degrees).
+  const F = (id, m, pose, more) => ({ id, name: id.replace(/\d+$/, ""), m, pose, ...more });
+  const FACES = [
+    F("smile1", { BRW_Fun: 0.4, EYE_Fun: 0.35, MTH_Fun: 0.8 }, [1, 0, 3, 0, 0], { strong: false }),
+    F("smile2", { BRW_Fun: 0.7, EYE_Fun: 0.7, MTH_Fun: 1 }, [2, 0, 5, 0, 0], { strong: false, blush: 0.08 }),
+    F("smile3", { BRW_Joy: 0.6, EYE_Fun: 0.5, MTH_Joy: 0.6 }, [0, 0, 4, 0, 0], { strong: true, blush: 0.08 }),
+    F("smile4", { BRW_Joy: 0.8, EYE_Joy: 1, MTH_Joy: 0.75 }, [-2, 0, 6, 0, 0], { strong: true, blush: 0.1 }),
+    F("shy1", { BRW_Sorrow: 0.45, EYE_Close: 0.12, MTH_Small: 0.35, MTH_Fun: 0.35 }, [5, 7, 3, 8, 3], { strong: false }),
+    F("shy2", { BRW_Sorrow: 0.45, EYE_Close: 0.12, MTH_Small: 0.35, MTH_Fun: 0.35 }, [5, 7, 3, 8, 3], { strong: false, blush: 0.15 }),
+    F("shy3", { BRW_Sorrow: 0.4, EYE_Close: 0.38, MTH_Small: 0.3, MTH_Fun: 0.4 }, [8, 5, 2, 5, 7], { strong: false, blush: 0.15 }),
+    F("shy4", { BRW_Sorrow: 0.6, EYE_Close: 0.08, MTH_Small: 0.55, MTH_Fun: 0.15 }, [10, 4, 4, -3, -6], { strong: false, blush: 0.15 }),
+    F("shy5", { BRW_Sorrow: 0.5, EYE_Fun: 0.55, MTH_Fun: 0.75 }, [6, 6, 5, 6, 3], { strong: false, blush: 0.17 }),
+    F("shy6", { BRW_Sorrow: 0.75, EYE_Close: 0.22, MTH_Small: 0.5, MTH_Sorrow: 0.3 }, [8, 10, 3, 9, 4], { strong: true, blush: 0.22, lines: 0.28 }),
+    F("trouble1", { BRW_Sorrow: 0.9, EYE_Sorrow: 0.3, MTH_Sorrow: 0.35, MTH_Fun: 0.3 }, [2, 4, 6, 4, 2], {}),
+    F("trouble2", { BRW_Sorrow: 0.9, EYE_Sorrow: 0.3, MTH_Sorrow: 0.35, MTH_Fun: 0.3 }, [2, 4, 6, 4, 2], { brow: true }),
+    F("down1", { BRW_Sorrow: 0.9, EYE_Close: 0.35, EYE_Sorrow: 0.3, MTH_Sorrow: 0.6 }, [10, 3, 2, 2, 9], { strong: false, brow: true }),
+    F("down2", { BRW_Sorrow: 1, EYE_Close: 0.4, EYE_Sorrow: 0.3, EYE_Highlight_Hide: 1, MTH_Sorrow: 0.7 }, [12, 5, 3, 3, 9], { strong: true, brow: true }),
+    F("cry1", { BRW_Sorrow: 1, EYE_Sorrow: 0.5, EYE_Fun: 0.25, MTH_Sorrow: 0.7 }, [3, 0, 2, 0, 0], { strong: false, brow: true, red: 0.16, pool: 5 }),
+    F("cry2", { BRW_Sorrow: 0.9, EYE_Sorrow: 0.45, EYE_Fun: 0.2, MTH_Sorrow: 0.6 }, [4, 3, 2, 2, 3], { strong: false, brow: true, red: 0.16, pool: 4, trails: [[1, 0.72, 42, 5.5]] }),
+    F("cry3", { BRW_Sorrow: 1, EYE_Close: 0.95, MTH_Sorrow: 0.8 }, [5, 2, 3, 0, 0], { strong: true, brow: true, red: 0.2, pool: 2.5, trails: [[1, 0.72, 46, 6], [-1, 0.72, 40, 6]] }),
+    F("cry4", { BRW_Sorrow: 1, EYE_Close: 0.4, EYE_Fun: 0.3, MTH_Sorrow: 0.6, MTH_A: 0.5 }, [0, 0, 3, 0, 0], { strong: true, brow: true, red: 0.22, pool: 5, trails: [[1, 0.72, 50, 7], [-1, 0.72, 50, 7]] }),
+  ];
+  const makeFaces = () => {
+    const MM = 0.001;
+    const NORMAL = { id: "normal", m: {}, pose: [0, 0, 0, 0, 0] };
+    const mats = (o) => [].concat(o.material);
+    const isPart = (rx) => (o) => o.isSkinnedMesh && rx.test(mats(o).map((m) => m.name).join("|"));
+    const meshes = [];
+    vrm.scene.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    const skin = meshes.find(isPart(/Face_00_SKIN/i));
+    const white = meshes.find(isPart(/EyeWhite/i));
+    if (!skin || !white) throw new Error("face parts not found");
+
+    const keys = [...new Set(FACES.flatMap((f) => Object.keys(f.m)))];
+    const slots = Object.fromEntries(keys.map((k) => [k, []]));
+    for (const o of meshes) {
+      if (!o.morphTargetInfluences || !o.morphTargetInfluences.length) continue;
+      let names = null;
+      const a = gltf.parser.associations.get(o);
+      if (a && a.meshes !== undefined) {
+        const j = gltf.parser.json.meshes[a.meshes];
+        const p = j.primitives[a.primitives || 0];
+        names = (j.extras && j.extras.targetNames) || (p.extras && p.extras.targetNames) || null;
+      }
+      if (!names) {
+        names = [];
+        for (const [k, i] of Object.entries(o.morphTargetDictionary || {})) names[i] = k;
+      }
+      for (const k of keys) {
+        const i = names.findIndex((n) => n && (n === "Fcl_" + k || n.endsWith("_Fcl_" + k) || n.endsWith(".Fcl_" + k)));
+        if (i >= 0) slots[k].push({ o, i });
+      }
+    }
+    const lost = keys.filter((k) => !slots[k].length);
+    if (lost.length) throw new Error("morph not found: " + lost.join(","));
+    const clearMorphs = () => { for (const k of keys) for (const s of slots[k]) s.o.morphTargetInfluences[s.i] = 0; };
+    const setMorphs = (m) => {
+      clearMorphs();
+      for (const k of Object.keys(m)) for (const s of slots[k]) s.o.morphTargetInfluences[s.i] = m[k];
+    };
+
+    // Measuring: where the lower lids are, so the colour and the tears sit on this face.
+    const points = (mesh) => {
+      const n = mesh.geometry.attributes.position.count;
+      const p = new Float32Array(n * 3);
+      const v = new THREE.Vector3();
+      for (let i = 0; i < n; i++) {
+        mesh.getVertexPosition(i, v);
+        v.applyMatrix4(mesh.matrixWorld).toArray(p, i * 3);
+      }
+      return p;
+    };
+    const triangles = (geo, count, keep) => {
+      const ix = geo.index;
+      const n = ix ? ix.count : count;
+      const list = [];
+      for (let i = 0; i + 2 < n; i += 3) {
+        const t = [0, 1, 2].map((k) => (ix ? ix.getX(i + k) : i + k));
+        if (!keep || keep(t)) list.push(...t);
+      }
+      return list;
+    };
+    const both = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    const bake = (mesh, keep) => {
+      const p = points(mesh);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(p, 3));
+      g.setIndex(triangles(mesh.geometry, p.length / 3, keep && ((t) => keep(p, t))));
+      const m = new THREE.Mesh(g, both);
+      m.updateMatrixWorld(true);
+      return m;
+    };
+    // The nearest surface seen from the front. Triangles are sorted into 1 mm columns first,
+    // because testing all of them for thousands of points froze the page at the start.
+    const columns = (mesh) => {
+      if (mesh.userData.columns) return mesh.userData.columns;
+      const p = mesh.geometry.attributes.position.array;
+      const ix = mesh.geometry.index.array;
+      const map = new Map();
+      for (let i = 0; i + 2 < ix.length; i += 3) {
+        const xs = [p[ix[i] * 3], p[ix[i + 1] * 3], p[ix[i + 2] * 3]];
+        const end = Math.floor(Math.max(...xs) / MM);
+        for (let c = Math.floor(Math.min(...xs) / MM); c <= end; c++) {
+          if (!map.has(c)) map.set(c, []);
+          map.get(c).push(i);
+        }
+      }
+      mesh.userData.columns = map;
+      return map;
+    };
+    const first = (x, y, list) => {
+      let hit = null;
+      for (const object of list) {
+        const p = object.geometry.attributes.position.array;
+        const ix = object.geometry.index.array;
+        for (const i of columns(object).get(Math.floor(x / MM)) || []) {
+          const a = ix[i] * 3;
+          const b = ix[i + 1] * 3;
+          const c = ix[i + 2] * 3;
+          const area = (p[b + 1] - p[c + 1]) * (p[a] - p[c]) + (p[c] - p[b]) * (p[a + 1] - p[c + 1]);
+          if (!area) continue;
+          const u = ((p[b + 1] - p[c + 1]) * (x - p[c]) + (p[c] - p[b]) * (y - p[c + 1])) / area;
+          const v = ((p[c + 1] - p[a + 1]) * (x - p[c]) + (p[a] - p[c]) * (y - p[c + 1])) / area;
+          const s = 1 - u - v;
+          if (u < 0 || v < 0 || s < 0) continue;
+          const z = u * p[a + 2] + v * p[b + 2] + s * p[c + 2];
+          if (!hit || z > hit.point.z) hit = { object, point: { z } };
+        }
+      }
+      return hit;
+    };
+    const measure = () => {
+      const w = bake(white);
+      w.geometry.computeBoundingBox();
+      const b = w.geometry.boundingBox;
+      const hiY = b.max.y + 4 * MM;
+      const loY = b.min.y - 4 * MM;
+      const cx = (b.min.x + b.max.x) / 2;
+      const k = bake(skin, (p, t) => t.some((i) => p[i * 3 + 1] < hiY + 0.01 && p[i * 3 + 1] > loY - 0.1)
+        && t.some((i) => p[i * 3 + 2] > b.min.z - 0.05));
+      const side = {};
+      for (const q of [1, -1]) {
+        let run = [];
+        let best = [];
+        const flush = () => { if (run.length > best.length) best = run; run = []; };
+        for (let xm = 3; xm <= 75; xm += 1.5) {
+          const x = cx + q * xm * MM;
+          let hi = null;
+          let lo = null;
+          for (let y = hiY; y > loY; y -= MM) {
+            const h = first(x, y, [k, w]);
+            if (h && h.object === w) { if (hi === null) hi = y; lo = y; }
+          }
+          if (lo === null) { flush(); continue; }
+          let a = lo;
+          let d = lo - MM;
+          for (let i = 0; i < 5; i++) {
+            const m = (a + d) / 2;
+            const h = first(x, m, [k, w]);
+            if (h && h.object === w) a = m; else d = m;
+          }
+          const h = first(x, a - 1.2 * MM, [k]) || first(x, a, [w]);
+          run.push({ x, y: a, hi, z: h ? h.point.z : b.max.z });
+        }
+        flush();
+        side[q] = best.map((c, i) => {
+          const near = best.slice(Math.max(0, i - 2), i + 3);
+          const mean = (f) => near.reduce((s, e) => s + e[f], 0) / near.length;
+          return { x: c.x, y: mean("y"), z: mean("z"), hi: c.hi };
+        });
+      }
+      return { k, side, cx };
+    };
+    const at = (list, t) => {
+      const f = Math.max(0, Math.min(1, t)) * (list.length - 1);
+      const i = Math.min(list.length - 2, Math.floor(f));
+      const r = f - i;
+      const mix = (k) => list[i][k] + (list[i + 1][k] - list[i][k]) * r;
+      return { x: mix("x"), y: mix("y"), z: mix("z") };
+    };
+
+    // Colour on the skin: a copy of the face skin that carries only blush and redness.
+    setMorphs({});
+    const base = measure();
+    const box = {};
+    for (const q of [1, -1]) {
+      const l = base.side[q];
+      if (l.length < 8) throw new Error("eye opening not found");
+      const xs = l.map((p) => p.x);
+      box[q] = { x: (Math.min(...xs) + Math.max(...xs)) / 2, w: Math.max(...xs) - Math.min(...xs),
+        lo: Math.min(...l.map((p) => p.y)), hi: Math.max(...l.map((p) => p.hi)), out: l[l.length - 1] };
+    }
+    const SIZE = 0.2;
+    const PX = 1024;
+    const y0 = (box[1].lo + box[1].hi) / 2 - 0.12;
+    const flat = points(skin);
+    const uv = new Float32Array(flat.length / 3 * 2);
+    for (let i = 0; i < flat.length / 3; i++) {
+      uv[i * 2] = (flat[i * 3] - base.cx) / SIZE + 0.5;
+      uv[i * 2 + 1] = (flat[i * 3 + 1] - y0) / SIZE;
+    }
+    const geo = new THREE.BufferGeometry();
+    for (const k of ["position", "normal", "skinIndex", "skinWeight"]) {
+      if (skin.geometry.attributes[k]) geo.setAttribute(k, skin.geometry.attributes[k]);
+    }
+    geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    geo.morphAttributes = skin.geometry.morphAttributes;
+    geo.morphTargetsRelative = skin.geometry.morphTargetsRelative;
+    const A = new THREE.Vector3();
+    const B = new THREE.Vector3();
+    const C = new THREE.Vector3();
+    geo.setIndex(triangles(skin.geometry, flat.length / 3, (t) => {
+      A.fromArray(flat, t[0] * 3);
+      B.fromArray(flat, t[1] * 3).sub(A);
+      C.fromArray(flat, t[2] * 3).sub(A);
+      return B.cross(C).normalize().z > 0.12;
+    }));
+    const follow = (o, g, material, order) => {
+      const m = new THREE.SkinnedMesh(g, material);
+      m.position.copy(o.position);
+      m.quaternion.copy(o.quaternion);
+      m.scale.copy(o.scale);
+      o.parent.add(m);
+      m.updateMatrixWorld(true);
+      m.bind(o.skeleton, o.bindMatrix);
+      if (o.morphTargetInfluences) m.morphTargetInfluences = o.morphTargetInfluences;
+      m.frustumCulled = false;
+      m.renderOrder = order;
+      m.visible = false;
+      return m;
+    };
+    const sheet = document.createElement("canvas");
+    sheet.width = sheet.height = PX;
+    const pen = sheet.getContext("2d");
+    const paintMap = new THREE.CanvasTexture(sheet);
+    paintMap.colorSpace = THREE.SRGBColorSpace;
+    const paint = new THREE.MeshBasicMaterial({ map: paintMap, transparent: true, opacity: 0, depthWrite: false,
+      toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+    const tint = follow(skin, geo, paint, mats(skin)[0].transparent ? skin.renderOrder + 0.5 : -1);
+    const S = PX / SIZE;
+    const X = (x) => ((x - base.cx) / SIZE + 0.5) * PX;
+    const Y = (y) => (1 - (y - y0) / SIZE) * PX;
+    const soft = (x, y, rx, ry, a) => {
+      pen.save();
+      pen.translate(X(x), Y(y));
+      pen.scale(rx * S, ry * S);
+      const g = pen.createRadialGradient(0, 0, 0, 0, 0, 1);
+      for (let i = 0; i <= 8; i++) {
+        const r = i / 8;
+        g.addColorStop(r, "rgba(238,112,112," + (a * Math.pow(1 - r * r, 2)).toFixed(4) + ")");
+      }
+      pen.fillStyle = g;
+      pen.beginPath();
+      pen.arc(0, 0, 1, 0, 7);
+      pen.fill();
+      pen.restore();
+    };
+    const colour = (c) => {
+      pen.clearRect(0, 0, PX, PX);
+      for (const q of [1, -1]) {
+        const b = box[q];
+        if (c.blush) soft(b.x + q * 2 * MM, b.lo - 7 * MM, b.w * 0.62, 12 * MM, c.blush);
+        if (c.red) {
+          soft(b.out.x - q * 3 * MM, b.out.y - 2 * MM, 11 * MM, 8 * MM, c.red);
+          soft(b.x, b.lo - 4 * MM, b.w * 0.55, 8 * MM, c.red * 0.7);
+        }
+        if (c.lines) {
+          pen.strokeStyle = "rgba(214,92,96," + c.lines + ")";
+          pen.lineWidth = 0.55 * MM * S;
+          pen.lineCap = "round";
+          for (const d of [-4, 0, 4]) {
+            const x = b.x + (q * 2 + d) * MM;
+            const y = b.lo - 7 * MM;
+            pen.beginPath();
+            pen.moveTo(X(x + 1.1 * MM), Y(y + 2.4 * MM));
+            pen.lineTo(X(x - 1.1 * MM), Y(y - 2.4 * MM));
+            pen.stroke();
+          }
+        }
+      }
+      if (c.red) soft(base.cx, box[1].lo - 9 * MM, 8 * MM, 7 * MM, c.red * 0.7);
+      paintMap.needsUpdate = true;
+    };
+
+    // Brows through the bangs: drawn only where something (the hair) is in front of them.
+    const veils = meshes.filter(isPart(/FaceBrow/i)).map((o) => {
+      const src = mats(o).find((m) => !m.isOutline) || mats(o)[0];
+      const m = new THREE.MeshBasicMaterial({ map: src.map || null, transparent: true, opacity: 0,
+        depthWrite: false, depthFunc: THREE.GreaterDepth, toneMapped: false, side: THREE.DoubleSide });
+      if (src.color) m.color.copy(src.color);
+      return follow(o, o.geometry, m, 4000);
+    });
+
+    // Tears.
+    const picture = (w, h, draw) => {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      draw(c.getContext("2d"));
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 8;
+      return t;
+    };
+    const fade = (g, h, stops) => {
+      const f = g.createLinearGradient(0, 0, 0, h);
+      for (const [p, c] of stops) f.addColorStop(p, c);
+      return f;
+    };
+    const dot = (g, x, y, a, b) => { g.beginPath(); g.ellipse(x, y, a, b, 0, 0, 7); g.fill(); };
+    const poolMap = picture(1024, 128, (g) => {
+      g.fillStyle = fade(g, 128, [[0, "rgba(150,185,225,.55)"], [0.45, "rgba(165,198,232,.40)"], [1, "rgba(200,222,245,.50)"]]);
+      g.fillRect(0, 0, 1024, 128);
+      g.fillStyle = "rgba(255,255,255,.9)";
+      g.fillRect(0, 4, 1024, 13);
+      for (const e of [[120, 66, 30, 24], [205, 76, 12, 13], [800, 64, 36, 26], [888, 76, 14, 14], [520, 72, 15, 12]]) dot(g, ...e);
+    });
+    const trailMap = picture(64, 1024, (g) => {
+      g.fillStyle = fade(g, 1024, [[0, "rgba(150,185,225,.30)"], [0.7, "rgba(140,180,225,.42)"], [1, "rgba(170,205,240,.65)"]]);
+      g.fillRect(0, 0, 64, 1024);
+      g.fillStyle = fade(g, 1024, [[0, "rgba(95,135,190,.45)"], [1, "rgba(85,125,185,.80)"]]);
+      g.fillRect(0, 0, 9, 1024);
+      g.fillRect(55, 0, 9, 1024);
+      g.fillStyle = "rgba(255,255,255,.95)";
+      dot(g, 24, 925, 8, 30);
+      g.fillStyle = "rgba(255,255,255,.55)";
+      dot(g, 25, 560, 4, 85);
+    });
+    const skull = vrm.humanoid.getRawBoneNode("head");
+    const ribbon = (rows, map) => {
+      const p = [];
+      const u = [];
+      const ix = [];
+      rows.forEach((r, i) => {
+        p.push(...r.a, ...r.b);
+        u.push(...r.ua, ...r.ub);
+        const n = i * 2;
+        if (i) ix.push(n - 2, n - 1, n, n - 1, n + 1, n);
+      });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+      g.setAttribute("uv", new THREE.Float32BufferAttribute(u, 2));
+      g.setIndex(ix);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0,
+        depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+      m.renderOrder = 5000;
+      m.frustumCulled = false;
+      m.visible = false;
+      scene.add(m);
+      m.updateMatrixWorld(true);
+      skull.attach(m);
+      return m;
+    };
+    const N = 60;
+    // Width along the tear: thin at the top, a round drop at the end.
+    const thick = (u) => {
+      const e = (u - 0.93) / 0.07;
+      const w = 0.42 + 0.28 * u + 0.45 * Math.exp(-e * e);
+      return u > 0.93 ? w * Math.sqrt(Math.max(0, 1 - e * e)) : w;
+    };
+    const flow = (tr, g) => {
+      const pos = tr.mesh.geometry.attributes.position;
+      for (let i = 0; i <= N; i++) {
+        const u = i / N;
+        const f = u * g * N;
+        const j = Math.min(N - 1, Math.floor(f));
+        const r = f - j;
+        const mix = (k) => tr.path[j][k] + (tr.path[j + 1][k] - tr.path[j][k]) * r;
+        const k = thick(u);
+        const x = mix("x");
+        const y = mix("y");
+        const z = mix("z");
+        pos.setXYZ(i * 2, x - tr.half * k, y, z + (mix("zl") - z) * k);
+        pos.setXYZ(i * 2 + 1, x + tr.half * k, y, z + (mix("zr") - z) * k);
+      }
+      pos.needsUpdate = true;
+    };
+    const tears = FACES.filter((f) => f.pool).map((f) => {
+      setMorphs(f.m);
+      const ms = measure();
+      let lids = ms.side;
+      if (lids[1].length < 8 || lids[-1].length < 8) {
+        setMorphs({ ...f.m, EYE_Close: 0.5 });
+        lids = measure().side;
+      }
+      const set = { id: f.id, a: 0, on: false, pools: [], trails: [] };
+      for (const q of [1, -1]) {
+        if (lids[q].length < 4) throw new Error("lid not found: " + f.id);
+        const rows = [];
+        for (let i = 0; i <= 48; i++) {
+          const t = i / 48;
+          const o = at(lids[q], t);
+          const h = Math.max(0, f.pool * MM * (0.45 + 0.55 * Math.pow(Math.abs(2 * t - 1), 1.5))
+            * Math.min(1, Math.sin(Math.PI * t) * 4));
+          const y = o.y - 0.4 * MM;
+          const z = o.z + 1.2 * MM;
+          rows.push({ a: [o.x, y, z], b: [o.x, y + h, z], ua: [t, 0], ub: [t, 1] });
+        }
+        set.pools.push(ribbon(rows, poolMap));
+      }
+      for (const [q, t0, len, wid] of f.trails || []) {
+        const o = at(lids[q], t0);
+        const half = wid * MM / 2;
+        const path = [];
+        let z = o.z;
+        const depth = (x, y) => {
+          const h = first(x, y, [ms.k]);
+          return h && Math.abs(h.point.z - z) < 0.012 ? h.point.z : z;
+        };
+        for (let i = 0; i <= N; i++) {
+          const t = i / N;
+          const y = o.y - t * len * MM;
+          const x = o.x + q * (2.2 * Math.sin(t * 2.2) - 3 * t * t) * MM;
+          z = depth(x, y);
+          path.push({ x, y, z: z + 0.8 * MM, zl: depth(x - half, y) + 0.8 * MM, zr: depth(x + half, y) + 0.8 * MM });
+        }
+        const rows = path.map((p, i) => ({ a: [p.x, p.y, p.z], b: [p.x, p.y, p.z], ua: [0, 1 - i / N], ub: [1, 1 - i / N] }));
+        set.trails.push({ path, half, mesh: ribbon(rows, trailMap), t: 0 });
+      }
+      return set;
+    });
+    clearMorphs();
+
+    const steps = (a, b) => Math.round((a + Math.random() * (b - a)) / DT);
+    const about = (n) => (Math.random() * 2 - 1) * n;
+    const LINGER = Math.round(2.5 / DT);
+    const cur = { m: Object.fromEntries(keys.map((k) => [k, 0])), pose: [0, 0, 0, 0, 0] };
+    const lastOf = {};
+    let now = NORMAL;
+    let goal = { m: {}, pose: NORMAL.pose };
+    let hold = 0;
+    let idle = steps(5, 11);
+    let away = false;
+    let lips = 1;
+    let painted = NORMAL.id;
+    let glance = null;
+    // Shy: she looks away, steals a short look at the user, then looks away again.
+    const peek = () => {
+      if (!glance || --glance.wait > 0) return;
+      glance.here = !glance.here;
+      if (glance.here) {
+        const down = glance.pose[0] * 0.85;
+        const yaw = glance.pose[1] * 0.45;
+        const low = Math.atan2(head.y + 0.06 - cam.position.y, cam.position.z - head.z) / RAD;
+        // The eyes cancel the turn of the head, so they meet the camera.
+        goal = { m: { ...glance.m, EYE_Close: (glance.m.EYE_Close || 0) * 0.5 },
+          pose: [down, yaw, glance.pose[2], -yaw, low - down] };
+      } else {
+        goal = { m: glance.m, pose: glance.pose };
+      }
+      glance.wait = glance.here ? steps(0.5, 1.1) : steps(1, 2.2);
+      document.body.dataset.look = glance.here ? "here" : "away";
+    };
+    const wearFace = (f) => {
+      now = f;
+      const force = 0.88 + Math.random() * 0.22;
+      const turn = 0.8 + Math.random() * 0.35;
+      const flip = Math.random() < 0.5 ? -1 : 1;
+      goal = {
+        m: Object.fromEntries(Object.entries(f.m).map(([k, v]) => [k, Math.min(1, v * force)])),
+        pose: f.pose.map((v, i) => v * turn * (i === 0 || i === 4 ? 1 : flip)),
+      };
+      hold = f === NORMAL ? 0 : steps(6, 9);
+      idle = steps(5, 11);
+      away = false;
+      document.body.dataset.face = f.id;
+      glance = f.name === "shy" ? { m: goal.m, pose: goal.pose, here: false, wait: steps(0.7, 1.4) } : null;
+      document.body.dataset.look = glance ? "away" : "";
+    };
+    const showFace = (d) => {
+      if (d.name === "normal") { wearFace(NORMAL); return; }
+      const all = FACES.filter((f) => f.name === d.name);
+      const fresh = all.filter((f) => f.id !== lastOf[d.name]);
+      const fit2 = fresh.filter((f) => f.strong === undefined || f.strong === (d.level === "strong"));
+      const pool = fit2.length ? fit2 : fresh;
+      const f = all.find((x) => x.id === d.id) || pool[Math.floor(Math.random() * pool.length)];
+      if (!f) return;
+      lastOf[d.name] = f.id;
+      wearFace(f);
+    };
+
+    const neck = bone("neck");
+    const skullN = bone("head");
+    const share = neck ? 0.4 : 0;
+    const eyes = [bone("leftEye"), bone("rightEye")].filter(Boolean);
+    const feel = () => {
+      peek();
+      if (now !== NORMAL) {
+        if (talking) hold = Math.max(hold, LINGER);
+        if (--hold <= 0) wearFace(NORMAL);
+      } else if (--idle <= 0) {
+        away = !away;
+        goal.pose = away ? [about(1.5), about(3), about(3), about(4), about(2)] : NORMAL.pose;
+        idle = away ? steps(1.5, 3) : steps(5, 11);
+      }
+      for (const k of keys) cur.m[k] += ((goal.m[k] || 0) - cur.m[k]) * 0.12;
+      for (let i = 0; i < 5; i++) cur.pose[i] += (goal.pose[i] - cur.pose[i]) * (i < 3 ? 0.06 : 0.15);
+      lips += ((talking ? 0 : 1) - lips) * 0.2;
+      const [down, yaw, roll, side, low] = cur.pose.map((v) => v * RAD);
+      if (neck) neck.rotation.set(-sign * down * share, yaw * share, -sign * roll * share);
+      if (skullN) skullN.rotation.set(-sign * down * (1 - share), yaw * (1 - share), -sign * roll * (1 - share));
+      for (const e of eyes) e.rotation.set(-sign * low, side, 0);
+      // Cleared here and added after the model's own update, so blink and mouth still work.
+      clearMorphs();
+    };
+    const wear = () => {
+      const open = 1 - Math.max(0, shown);
+      for (const k of keys) {
+        const part = k.startsWith("MTH_") ? lips : (k.startsWith("EYE_") && k !== "EYE_Highlight_Hide" ? open : 1);
+        const v = cur.m[k] * part;
+        if (v < 0.001) continue;
+        for (const s of slots[k]) {
+          const w = s.o.morphTargetInfluences;
+          w[s.i] = Math.min(1, w[s.i] + v);
+        }
+      }
+      if (painted !== now.id) {
+        paint.opacity *= 0.85;
+        if (paint.opacity < 0.02) { paint.opacity = 0; painted = now.id; colour(now); }
+      } else {
+        paint.opacity += (1 - paint.opacity) * 0.06;
+      }
+      tint.visible = paint.opacity > 0.01 && painted !== NORMAL.id;
+      for (const v of veils) {
+        v.material.opacity += ((now.brow ? 0.6 : 0) - v.material.opacity) * 0.12;
+        v.visible = v.material.opacity > 0.01;
+      }
+      for (const set of tears) {
+        const on = set.id === now.id;
+        if (on && !set.on) for (const tr of set.trails) tr.t = -0.2 - Math.random() * 0.5;
+        set.on = on;
+        set.a += ((on ? 1 : 0) - set.a) * 0.06;
+        for (const p of set.pools) { p.material.opacity = set.a; p.visible = set.a > 0.01; }
+        for (const tr of set.trails) {
+          tr.mesh.visible = set.a > 0.01 && tr.t > 0;
+          if (set.a <= 0.01) continue;
+          tr.t += DT;
+          if (tr.t > 4.6) tr.t = -0.2 - Math.random() * 0.8;
+          if (tr.t <= 0) continue;
+          const g = Math.min(1, tr.t / 1.8);
+          flow(tr, 0.06 + 0.94 * g * g * (3 - 2 * g));
+          tr.mesh.material.opacity = set.a * Math.min(1, Math.max(0, (4.6 - tr.t) / 0.8));
+        }
+      }
+    };
+    return { feel, wear, showFace };
+  };
+  let feel = () => {};
+  let wear = () => {};
+  let showFace = () => {};
+  try {
+    const t0 = performance.now();
+    ({ feel, wear, showFace } = makeFaces());
+    document.body.dataset.faceMs = String(Math.round(performance.now() - t0));
+    document.body.dataset.face = "normal";
+  } catch (e) {
+    // Without faces she still shows, blinks and talks.
+    console.error(e);
+    document.body.dataset.faceError = String(e && e.message);
+    document.body.dataset.face = "error";
+  }
+
   // Fixed steps: the spring settings were tuned at 60 steps per second.
   let last = performance.now();
   let rest = 0;
@@ -271,7 +836,7 @@ async function main() {
     rest = Math.min(rest + (now - last) / 1000, DT * 4);
     last = now;
     let moved = false;
-    while (rest >= DT) { mouth(); blink(); step(); rest -= DT; moved = true; }
+    while (rest >= DT) { feel(); mouth(); blink(); step(); wear(); rest -= DT; moved = true; }
     if (moved) renderer.render(scene, cam);
     requestAnimationFrame(frame);
   };
