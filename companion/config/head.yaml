@@ -55,3 +55,8 @@ persona:
   name: '優しい'
   first_person: '私'
   drift: 'normal'            # few | normal | many: how often the other side shows
+
+# TASK-32: the YouTube key typed on the settings screen. Encrypted for this Windows user (keybox.py).
+# Not in paths.yaml, so tools cannot touch it
+youtube:
+  key_file: 'A:\secrets\youtube_api_key.bin'

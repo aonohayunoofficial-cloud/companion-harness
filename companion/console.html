@@ -5,7 +5,7 @@
 <title>companion console</title>
 <style>
 body { font-family: sans-serif; margin: 0; display: flex; flex-direction: column; height: 100vh; }
-#status { padding: 4px 8px; background: #eee; font-size: 12px; }
+#status { flex: 1; padding: 4px 8px; background: #eee; font-size: 12px; }
 #log { flex: 1; overflow-y: auto; padding: 8px; }
 .line { margin: 4px 0; white-space: pre-wrap; }
 .you { color: #555; }
@@ -25,17 +25,37 @@ body { font-family: sans-serif; margin: 0; display: flex; flex-direction: column
 .genimg { display: block; max-width: 360px; margin: 4px 0; border: 1px solid #ccc; }
 #bar { display: flex; padding: 8px; gap: 6px; }
 #text { flex: 1; }
+#top { display: flex; background: #eee; }
+#settings { position: fixed; top: 32px; left: 8px; z-index: 2; box-sizing: border-box; width: 420px;
+  max-width: calc(100vw - 16px); max-height: calc(100vh - 48px); overflow-y: auto; padding: 12px;
+  background: #fff; border: 1px solid #999; box-shadow: 0 2px 10px #0004; }
+.setrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 8px 0; }
+.setrow select { min-width: 180px; }
+#ytbox { border-top: 1px solid #ccc; }
+#ytkey { flex: 1; -webkit-text-security: disc; }
+#setmsg { min-height: 1.5em; color: #06c; }
 body { box-sizing: border-box; padding-right: 36vw; }
 #avatar { position: fixed; top: 0; right: 0; width: 36vw; height: 100vh; border: 0; }
 @media (max-width: 700px) { body { padding-right: 0; } #avatar { display: none; } }
 </style>
 </head>
 <body>
-<div id="status">connecting</div>
+<div id="top"><div id="status">connecting</div><button id="openset">設定</button></div>
+<div id="settings" hidden>
+<div class="setrow"><b>設定</b><button id="closeset">閉じる</button></div>
+<div id="setrows"></div>
+<div class="setrow"><button id="voice"></button><button id="game" hidden></button><button id="notice" hidden></button></div>
+<div id="ytbox" hidden>
+<div class="setrow"><span>YouTube の APIキー</span><b id="ytstate"></b></div>
+<div class="setrow"><input id="ytkey" type="text" autocomplete="off" spellcheck="false" placeholder="ここに貼り付け"></div>
+<div class="setrow"><button id="ytsave">保存</button><button id="ytcheck">接続を確認</button><button id="ytremove">消す</button></div>
+</div>
+<div id="setmsg"></div>
+</div>
 <div id="log"></div>
 <div id="approvals"></div>
 <div id="ask" class="ap" hidden>休憩から戻っていいか、聞いています。 <button id="wake">戻っていいよ</button></div>
-<div id="bar"><input id="text" autocomplete="off"><button id="send">Send</button><button id="voice"></button><button id="game" hidden></button><button id="notice" hidden></button></div>
+<div id="bar"><input id="text" autocomplete="off"><button id="send">Send</button></div>
 <iframe id="avatar" src="/avatar" title="avatar"></iframe>
 <script>
 "use strict";
@@ -606,6 +626,83 @@ function checkPage(id) {
   sessionStorage.setItem("draft", document.getElementById("text").value);
   location.reload();
 }
+
+// TASK-32: the settings screen. The key goes one way only; the server tells just "saved or not".
+const byId = (id) => document.getElementById(id);
+const FIELDS = [
+  ["persona", "name", "性格", {}],
+  ["persona", "first_person", "一人称", {}],
+  ["persona", "drift", "性格のブレ", { few: "少なめ", normal: "ふつう", many: "多め" }],
+  ["voice", "speed", "声の速さ", { slowest: "とてもゆっくり", slow: "ゆっくり", normal: "ふつう", fast: "速い", fastest: "とても速い" }],
+  ["voice", "pitch", "声の高さ", { lowest: "とても低い", low: "低い", normal: "ふつう", high: "高い", highest: "とても高い" }],
+  ["voice", "style", "話し方", { normal: "ふつう", calm: "落ち着いた", cheerful: "明るい", whisper: "ささやき", playful: "からかう感じ" }],
+];
+const SET_WORDS = {
+  ok: "保存しました", bad_setting: "その値は使えません", saved: "キーを登録しました", removed: "キーを消しました",
+  bad_format: "キーの形が違います。もう一度コピーしてください", connected: "YouTube に接続できました",
+  bad_key: "キーが正しくありません", no_key: "キーが登録されていません",
+  refused: "断られました。YouTube Data API v3 が有効か、キーの制限と利用枠を確かめてください",
+  no_connection: "YouTube につながりませんでした", unreadable: "キーを読めません。もう一度登録してください",
+};
+
+function drawSettings(s) {
+  const box = byId("setrows");
+  box.textContent = "";
+  for (const [part, key, label, words] of FIELDS) {
+    if (!s[part]) continue;
+    const row = document.createElement("label");
+    row.className = "setrow";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const sel = document.createElement("select");
+    sel.dataset.key = key;
+    for (const v of s.choices[part][key]) {
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = words[v] || v;
+      sel.appendChild(o);
+    }
+    sel.value = s[part][key];
+    sel.onchange = () => settingsCall({ [part]: { [key]: sel.value } });
+    row.appendChild(name);
+    row.appendChild(sel);
+    box.appendChild(row);
+  }
+  byId("ytbox").hidden = !("youtube" in s);
+  byId("ytstate").textContent = s.youtube ? "登録済み" : "未登録";
+  byId("ytcheck").disabled = byId("ytremove").disabled = !s.youtube;
+}
+
+async function settingsCall(body) {
+  const msg = byId("setmsg");
+  msg.textContent = body ? "処理中…" : "";
+  try {
+    const r = await fetch("/settings", body ? { method: "POST", body: JSON.stringify(body) } : {});
+    if (!r.ok) throw new Error("settings " + r.status);
+    const s = await r.json();
+    drawSettings(s);
+    if (s.result) msg.textContent = SET_WORDS[s.result] || "";
+  } catch (err) {
+    msg.textContent = "できませんでした。もう一度お試しください";
+  }
+}
+
+function openSettings() {
+  byId("settings").hidden = !byId("settings").hidden;
+  byId("ytkey").value = "";
+  if (!byId("settings").hidden) settingsCall();
+}
+
+// A text box drawn as dots: a password box would make the browser offer to remember the key.
+if (!CSS.supports("-webkit-text-security", "disc")) byId("ytkey").type = "password";
+byId("openset").onclick = byId("closeset").onclick = openSettings;
+byId("ytsave").onclick = () => {
+  const key = byId("ytkey").value;
+  byId("ytkey").value = "";
+  settingsCall({ youtube: "save", key });
+};
+byId("ytcheck").onclick = () => settingsCall({ youtube: "check" });
+byId("ytremove").onclick = () => { if (confirm("登録したキーを消しますか？")) settingsCall({ youtube: "remove" }); };
 
 function sendText() {
   const t = document.getElementById("text");

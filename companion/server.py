@@ -16,6 +16,7 @@ import threading
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import keybox
 from gpuwatch import make_watch, mode_of
 from voice import Voice, speakable
 
@@ -185,6 +186,7 @@ class Hub:
         # the head replaces the whole dict, and waiting for a running turn would delay the voice.
         self.voice = (Voice(voice_cfg, settings=lambda: (getattr(head, "state", None) or {}).get("voice"))
                       if voice_cfg else None)  # TASK-17: starts on first use
+        self.key_file = ((getattr(head, "cfg", None) or {}).get("youtube") or {}).get("key_file")  # TASK-32
         self.lock = threading.Lock()
         self.clients = set()
         self.clients_lock = threading.Lock()
@@ -200,6 +202,39 @@ class Hub:
         self._sending = False  # TASK-26: True while one thread is sending the queue, so only one sends
         head.emit = self.broadcast  # R2c-3c-2: background job events
         head.run_locked = lambda fn, *a: self._call_send(fn, *a)  # TASK-26: order fixed in the same lock
+
+    def settings(self) -> dict:
+        """TASK-32: for the settings screen. Without a lock, so it opens during a long turn;
+        the head replaces these settings as a whole. Of the key only "saved or not" is told."""
+        fn = getattr(self.head, "settings", None)
+        out = fn() if fn is not None else {}
+        if self.key_file:
+            out["youtube"] = keybox.saved(self.key_file)
+        return out
+
+    def change_settings(self, msg: dict) -> str:
+        """TASK-32: a result word for the screen. The key stays out of the head and its log."""
+        if "youtube" in msg:
+            return self._youtube(msg["youtube"], msg.get("key")) if self.key_file else "bad_setting"
+        fn = getattr(self.head, "change_settings", None)
+        with self.lock:
+            return "ok" if fn is not None and fn(msg) else "bad_setting"
+
+    def _youtube(self, action, key) -> str:
+        if action == "save":
+            return "saved" if keybox.save(self.key_file, key) else "bad_format"
+        if action == "remove":
+            keybox.remove(self.key_file)
+            return "removed"
+        if action != "check":
+            return "bad_setting"
+        if not keybox.saved(self.key_file):
+            return "no_key"
+        try:
+            found = keybox.load(self.key_file)
+        except (OSError, ValueError):  # damaged, or saved by another Windows user
+            return "unreadable"
+        return keybox.check(found)
 
     def add(self, c) -> None:
         with self.clients_lock:
@@ -495,6 +530,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._avatar_model()
         if path.startswith("/vendor/") and path[8:] in VENDOR_FILES:
             return self._vendor(path[8:])
+        if path == "/settings":  # TASK-32
+            return self._settings()
         return self._send(404, "text/plain; charset=utf-8", b"not found")
 
     def do_POST(self):
@@ -510,6 +547,8 @@ class Handler(BaseHTTPRequestHandler):
         port = self.server.server_address[1]
         if self.headers.get("Origin") not in ("http://127.0.0.1:%d" % port, "http://localhost:%d" % port):
             return self._send(403, "text/plain; charset=utf-8", b"forbidden origin")
+        if self.path == "/settings":  # TASK-32
+            return self._settings(raw)
         voice = self.server.hub.voice
         if self.path != "/voice" or voice is None:
             return self._send(404, "text/plain; charset=utf-8", b"not found")
@@ -524,6 +563,27 @@ class Handler(BaseHTTPRequestHandler):
         if text and not data:
             return self._send(503, "text/plain; charset=utf-8", b"no voice")
         return self._send(200, "audio/wav", data, IMAGE_HEADERS)
+
+    def _settings(self, raw=None):
+        """TASK-32: GET shows the settings, POST changes one. Never sends the key back."""
+        hub, extra = self.server.hub, {}
+        if raw is None:
+            if not self._same_site():
+                return self._send(403, "text/plain; charset=utf-8", b"forbidden")
+        else:
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                msg = None
+            if not isinstance(msg, dict):
+                return self._send(400, "text/plain; charset=utf-8", b"bad request")
+            try:
+                extra = {"result": hub.change_settings(msg)}
+            except OSError as e:
+                hub.log_failure = type(e).__name__
+                return self._send(500, "text/plain; charset=utf-8", b"not saved")
+        body = json.dumps(dict(hub.settings(), **extra), ensure_ascii=False).encode("utf-8")
+        return self._send(200, "application/json; charset=utf-8", body, IMAGE_HEADERS)
 
     def _avatar_page(self):
         """The page that draws the VRM (TASK-17). Separate from the console to keep its CSP strict."""

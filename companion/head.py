@@ -26,6 +26,7 @@ import inventory
 import persona
 import rest
 import timectx
+import tools_voice
 from model_install import name_ok as _name_ok
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -560,6 +561,45 @@ class Head:
         self.log_event("game_mode", on=on)
         self._save_state()
         return []
+
+    # ---- settings screen (TASK-32)
+    def _choices(self) -> dict:
+        out = {}
+        if self.persona.on:
+            out["persona"] = {"name": list(self.persona.people), "first_person": list(persona.FIRST),
+                              "drift": list(persona.RATES)}
+        if self.cfg.get("voice"):
+            out["voice"] = {k: list(v) for k, v in tools_voice.CHOICES.items()}
+        return out
+
+    def settings(self) -> dict:
+        """The present settings and what may be chosen. A damaged saved value shows as normal."""
+        choices = self._choices()
+        out = {"choices": choices}
+        if "persona" in choices:
+            out["persona"] = self.persona.now(self.state.get("persona"))
+        if "voice" in choices:
+            now = self.state.get("voice") or {}
+            out["voice"] = {k: now.get(k) if now.get(k) in v else "normal"
+                            for k, v in choices["voice"].items()}
+        return out
+
+    def change_settings(self, change: dict) -> bool:
+        """Change by the screen. One unknown word refuses the whole change."""
+        choices = self._choices()
+        if not change:
+            return False
+        for part, values in change.items():
+            if part not in choices or not isinstance(values, dict) or not values:
+                return False
+            if any(v not in choices[part].get(k, ()) for k, v in values.items()):
+                return False
+        for part, values in change.items():
+            old = self.persona.now(self.state.get(part)) if part == "persona" else self.state.get(part)
+            self.state[part] = dict(old or {}, **values)  # a new dict: the voice reads it without a lock
+            self.log_event("persona_set" if part == "persona" else "voice", **self.state[part])
+        self._save_state()
+        return True
 
     # ---- tools
     def _call_tool(self, name: str, args: dict):
