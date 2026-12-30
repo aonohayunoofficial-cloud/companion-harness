@@ -498,9 +498,9 @@ class Head:
         return second if better else first
 
     # ---- rest (TASK-31, DESIGN v0.29 / v0.30)
-    def _rest_line(self, scene: str) -> str:
+    def _rest_line(self, scene: str, skip: str = "") -> str:
         name = self.persona.now(self.state.get("persona"))["name"] if self.persona.on else None
-        return self.lines.pick(name, scene)
+        return self.lines.pick(name, scene, skip)
 
     def _free_gpu(self) -> bool:
         comfy = rest.free_comfy((self.cfg.get("comfy") or {}).get("comfy_port"))
@@ -542,7 +542,8 @@ class Head:
         if load and fn is not None:
             self.llm_loading = threading.Thread(target=fn, name="llm-load", daemon=True)
             self.llm_loading.start()
-        return [self.say(text=self._rest_line("back"), kind="reply")]
+        # without load the game is still running, so she must not speak as if it ended
+        return [self.say(text=self._rest_line("back", "" if load else "ゲーム"), kind="reply")]
 
     def _rest_reply(self, text: str) -> list:
         """An answer without the LLM. Kept in the history, so the talk can go on after the rest."""

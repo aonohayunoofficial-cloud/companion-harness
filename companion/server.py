@@ -231,7 +231,10 @@ class Hub:
             return {}
         # TASK-31: the rest goes on after the game until the user lets her come back
         mode = "rest" if getattr(self.head, "resting", False) else self._seen_mode()
-        return {"mode": mode, "game_mode": self._game_mode(), "ask": getattr(self.head, "asking", False)}
+        ask = getattr(self.head, "asking", False)
+        # no notification over a game that is still open; the button is enough then
+        return {"mode": mode, "game_mode": self._game_mode(), "ask": ask,
+                "notify": ask and not getattr(self.watch, "open_games", None)}
 
     def _game_mode(self) -> bool:
         return (getattr(self.head, "state", None) or {}).get("game_mode") is True
@@ -245,13 +248,13 @@ class Hub:
         with self.lock:
             step = getattr(self.head, "rest_step", None)  # TASK-31
             evs = self._run(step, self._seen_mode()) if step and self.watch is not None else []
+            self._enqueue(evs)  # before the state, so the notification can show her line
             now = self._mode()
             if now != self._mode_sent:
                 self._mode_sent = now
                 self._enqueue([self.head.event("state", **now)])
                 self.head.log_event("mode", programs=sorted(self.watch.active),
                                     error=self.watch.error, **now)
-            self._enqueue(evs)
         self._drain()
 
     def _enqueue(self, events: list, conn=None) -> None:

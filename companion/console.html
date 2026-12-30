@@ -35,7 +35,7 @@ body { box-sizing: border-box; padding-right: 36vw; }
 <div id="log"></div>
 <div id="approvals"></div>
 <div id="ask" class="ap" hidden>休憩から戻っていいか、聞いています。 <button id="wake">戻っていいよ</button></div>
-<div id="bar"><input id="text" autocomplete="off"><button id="send">Send</button><button id="voice"></button><button id="game" hidden></button></div>
+<div id="bar"><input id="text" autocomplete="off"><button id="send">Send</button><button id="voice"></button><button id="game" hidden></button><button id="notice" hidden></button></div>
 <iframe id="avatar" src="/avatar" title="avatar"></iframe>
 <script>
 "use strict";
@@ -63,6 +63,7 @@ function showStatus() {
   const g = document.getElementById("game");
   g.hidden = !st.mode;
   document.getElementById("ask").hidden = !st.ask;
+  showNotice();
   g.textContent = st.game_mode ? "ゲームモード: オン" : "ゲームモード: オフ";
 }
 
@@ -537,10 +538,10 @@ function showVoiceButton() {
 }
 
 function handle(e) {
-  if (e.type === "say") { if (e.face) toAvatar({ type: "face", name: e.face, level: e.face_level }); talk(e); if ((e.kind || "reply") === "reply") rich(e.text); else line(e.text, e.kind); }
+  if (e.type === "say") { if (e.kind === "ask") askLine = String(e.text); if (e.face) toAvatar({ type: "face", name: e.face, level: e.face_level }); talk(e); if ((e.kind || "reply") === "reply") rich(e.text); else line(e.text, e.kind); }
   else if (e.type === "user_message") { hush(); line("you: " + e.text, "you"); }
   else if (e.type === "state") {
-    for (const k of ["model", "busy", "thinking", "mode", "game_mode", "ask"]) if (k in e) st[k] = e[k];
+    for (const k of ["model", "busy", "thinking", "mode", "game_mode", "ask", "notify"]) if (k in e) st[k] = e[k];
     if ("mode" in e) restAvatar();
     if (e.page) checkPage(e.page);
     showStatus();
@@ -560,6 +561,41 @@ function connect() {
   ws.onopen = () => { st.connected = true; showStatus(); };
   ws.onclose = () => { st.connected = false; showStatus(); setTimeout(connect, 2000); };
   ws.onmessage = (m) => { let e; try { e = JSON.parse(m.data); } catch (err) { return; } handle(e); };
+}
+
+// TASK-31: the notification comes from the user's own browser, because the head runs as another
+// Windows user and cannot reach the user's desktop.
+let notice = null;
+let askLine = "";
+const canNotice = "Notification" in window;
+function noticeOn() {
+  return canNotice && Notification.permission === "granted" && localStorage.getItem("notice") !== "off";
+}
+function wakeHer() { wakeAudio(); send({ type: "wake" }); }
+function showNotice() {
+  const b = document.getElementById("notice");
+  b.hidden = !st.mode || !canNotice;
+  b.textContent = canNotice && Notification.permission === "denied" ? "通知: ブラウザーで禁止中"
+    : noticeOn() ? "通知: オン" : "通知: オフ";
+  if (!st.ask) {
+    if (notice) notice.close();
+    notice = null;
+    askLine = "";
+    return;
+  }
+  // notice stays set after the user closes it, so the same question is not shown twice
+  if (notice || !st.notify || !noticeOn()) return;
+  notice = new Notification(askLine || "休憩から戻ってもいいですか", {
+    body: "この通知を押すと、休憩から戻ります。", tag: "companion-ask", silent: true, requireInteraction: true });
+  notice.onclick = () => { window.focus(); wakeHer(); };
+}
+async function switchNotice() {
+  if (noticeOn()) localStorage.setItem("notice", "off");
+  else {
+    localStorage.setItem("notice", "on");
+    if (Notification.permission === "default") await Notification.requestPermission();
+  }
+  showStatus();
 }
 
 // TASK-31: after an update the page that stayed open is old, so it loads itself again.
@@ -583,7 +619,8 @@ function sendText() {
 document.getElementById("send").onclick = sendText;
 // Any click or key lets the browser play sound, so she can speak first later.
 for (const t of ["pointerdown", "keydown"]) document.addEventListener(t, wakeAudio);
-document.getElementById("wake").onclick = () => { wakeAudio(); send({ type: "wake" }); };
+document.getElementById("wake").onclick = wakeHer;
+document.getElementById("notice").onclick = switchNotice;
 document.getElementById("game").onclick = () => send({ type: "game_mode", on: !st.game_mode });
 document.getElementById("voice").onclick = () => {
   voice.on = !voice.on;

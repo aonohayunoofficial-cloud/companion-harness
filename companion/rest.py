@@ -34,11 +34,12 @@ class Lines:
         self.rng = rng or random.Random()
         self.last = {}
 
-    def pick(self, name, scene: str) -> str:
-        """A random line, never the same twice in a row."""
+    def pick(self, name, scene: str, skip: str = "") -> str:
+        """A random line, never the same twice in a row. Lines with the word skip are left out."""
         name = name if name in self.people else FALLBACK
         key = (name, scene)
-        line = self.rng.choice([t for t in self.people[name][scene] if t != self.last.get(key)])
+        line = self.rng.choice([t for t in self.people[name][scene]
+                                if t != self.last.get(key) and not (skip and skip in t)])
         self.last[key] = line
         return line
 

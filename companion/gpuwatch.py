@@ -111,6 +111,7 @@ class Watch:
         self.judge = Judge(cfg)
         self.known = {}
         self.active = {}  # replaced as a whole, because other threads read it
+        self.open_games = set()  # games yielded to that are not closed yet, even when quiet
         self.failed = 0
         self.error = None  # type name of the last error
         self._stop = threading.Event()
@@ -130,6 +131,8 @@ class Watch:
             return
         self.failed, self.error = 0, None
         self.active = dict(self.judge.active)
+        games = self.open_games | {e for e, w in self.active.items() if w == "game"}
+        self.open_games = games & {exe.lower() for exe, _ in procs.values()}
 
     def start(self, after) -> None:
         """after() is called after every look."""
