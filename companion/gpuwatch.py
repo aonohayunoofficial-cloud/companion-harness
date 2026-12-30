@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import collections
 import ctypes
+import os
 import re
+import threading
 import time
 from ctypes import wintypes as wt
 
@@ -42,6 +44,7 @@ def find(rows, procs: dict, cfg: dict, active=(), known=None) -> dict:
         del known[pid]  # closed, or Windows gave the number to another program
     ignore, own = _lower(cfg["ignore"]), _lower(cfg["own"])
     named, launchers = _lower(cfg["named"]), _lower(cfg["launchers"])
+    games = _lower(cfg.get("games"))
     out = {}
     for exe, _ in procs.values():  # OBS counts as soon as it is open, even while it is idle
         if exe.lower() in named:
@@ -50,7 +53,7 @@ def find(rows, procs: dict, cfg: dict, active=(), known=None) -> dict:
         exe = r.exe.lower()
         if exe in ignore or exe in launchers or exe in out or (r.mine and exe in own):
             continue
-        if from_launcher(r.pid, procs, launchers):
+        if exe in games or from_launcher(r.pid, procs, launchers):
             known[r.pid] = exe
         if r.pid in known and (r.load >= cfg["game_load"] or r.mb >= cfg["game_mb"]):
             out[exe] = "game"
@@ -97,6 +100,63 @@ class Judge:
         if bool(self.active) == was:
             return None
         return "yield" if self.active else "calm"
+
+
+class Watch:
+    """Looks at the GPU in its own thread and keeps the programs in use in self.active."""
+    BAD = 3  # failed looks in a row before the result is no longer trusted
+
+    def __init__(self, cfg: dict, reader, clock=time.monotonic):
+        self.cfg, self.reader, self.clock = cfg, reader, clock
+        self.judge = Judge(cfg)
+        self.known = {}
+        self.active = {}  # replaced as a whole, because other threads read it
+        self.failed = 0
+        self.error = None  # type name of the last error
+        self._stop = threading.Event()
+        self._thread = None
+
+    @property
+    def broken(self) -> bool:
+        return self.failed >= self.BAD
+
+    def look(self) -> None:
+        try:
+            rows, procs = self.reader.read()
+            self.judge.feed(self.clock(), find(rows, procs, self.cfg, self.judge.active, self.known))
+        except Exception as e:  # one bad look must not end the watch
+            self.failed += 1
+            self.error = type(e).__name__
+            return
+        self.failed, self.error = 0, None
+        self.active = dict(self.judge.active)
+
+    def start(self, after) -> None:
+        """after() is called after every look."""
+        def loop():
+            while True:
+                self.look()
+                try:
+                    after()
+                except Exception as e:  # keep watching; keep only the type name
+                    self.error = type(e).__name__
+                if self._stop.wait(self.cfg["interval_s"]):
+                    return
+        self._thread = threading.Thread(target=loop, name="gpuwatch", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(3)
+
+
+def make_watch() -> Watch:
+    """The real watch, from config/gpuwatch.yaml."""
+    import yaml
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "gpuwatch.yaml")
+    with open(path, encoding="utf-8") as f:
+        return Watch(yaml.safe_load(f), Reader())
 
 
 # ---- Windows part

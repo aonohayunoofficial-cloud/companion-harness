@@ -16,6 +16,7 @@ import threading
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from gpuwatch import make_watch, mode_of
 from voice import Voice, speakable
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -181,6 +182,8 @@ class Hub:
         self._stop = threading.Event()
         self._ticker = None
         self.log_failure = None  # TASK-21: type name of the last swallowed server error (no message text)
+        self.watch = None  # TASK-32: set by start_watch; without it no mode is sent
+        self._mode_sent = {}
         self._out_lock = threading.Lock()  # TASK-26: guards only the queue and the sender flag (held briefly)
         # TASK-27: (conn, targets, events); conn for one body, else targets = set fixed at queue time
         self._outq = deque()
@@ -206,6 +209,30 @@ class Hub:
         Call it under self.lock, because the head is not thread safe."""
         fn = getattr(self.head, "stay_fields", None)
         return fn() if fn is not None else {}
+
+    def start_watch(self, watch) -> None:
+        """TASK-32: only main() calls this, so tests never look at the real GPU."""
+        self.watch = watch
+        watch.start(self.refresh_mode)
+
+    def _mode(self) -> dict:
+        """TASK-32: mode and game_mode for a state event. Call it under self.lock."""
+        if self.watch is None:
+            return {}
+        on = (getattr(self.head, "state", None) or {}).get("game_mode") is True
+        mode = "unknown" if self.watch.broken else mode_of(self.watch.active, on)
+        return {"mode": mode, "game_mode": on}
+
+    def refresh_mode(self) -> None:
+        """TASK-32: send the mode when it changed. The program names go to the log only."""
+        with self.lock:
+            now = self._mode()
+            if now != self._mode_sent:
+                self._mode_sent = now
+                self._enqueue([self.head.event("state", **now)])
+                self.head.log_event("mode", programs=sorted(self.watch.active),
+                                    error=self.watch.error, **now)
+        self._drain()
 
     def _enqueue(self, events: list, conn=None) -> None:
         """TASK-26: fix the delivery order without sending. Call it inside the same self.lock
@@ -286,7 +313,7 @@ class Hub:
         with self.lock:
             evs = [self.head.event("state", model=self.head.model_name,
                                    busy=self.head.busy, thinking=False,
-                                   **self._stay())]  # TASK-21: the body learns the level on connect
+                                   **self._stay(), **self._mode())]  # TASK-21/32: the body learns the level and mode on connect
             evs += self.head.pending_events()
             self._enqueue_initial(evs, conn)  # TASK-27: initial first; earlier broadcasts skip this body
         self._drain()  # TASK-26: send outside self.lock
@@ -350,6 +377,9 @@ class Hub:
             self._drain()  # TASK-26: send outside self.lock, so a slow body never blocks the next approval
         elif t == "approval_extend":
             self._call_send(self.head.handle_approval_extend, str(msg.get("id", "")))  # TASK-26
+        elif t == "game_mode" and isinstance(msg.get("on"), bool):  # TASK-32
+            self._call_send(self.head.set_game_mode, msg["on"])
+            self.refresh_mode()
         elif t == "download_cancel":
             self._call_send(self.head.cancel_background)  # TASK-26
         else:
@@ -382,6 +412,8 @@ class Hub:
         self._stop.set()
         if self._ticker:
             self._ticker.join(2)
+        if self.watch is not None:
+            self.watch.stop()
         if self.voice is not None:
             self.voice.stop()
         fn = getattr(self.head, "shutdown_background", None)
@@ -573,6 +605,7 @@ def main():
     srv = make_server(head, port)
     if srv.hub.voice is not None:
         srv.hub.voice.warm()  # TASK-17
+    srv.hub.start_watch(make_watch())  # TASK-32
     print("head ready: model=%s url=http://127.0.0.1:%d/" % (head.model_name, port), flush=True)
     try:
         srv.serve_forever()

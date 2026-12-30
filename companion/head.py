@@ -376,7 +376,7 @@ class Head:
         profile = _read_text(os.path.join(self.memory_dir, "profile.md"))
         project = (_read_text(os.path.join(self.memory_dir, "projects", self.project + ".md"))
                    if self.project else "")
-        cur = {k: v for k, v in self.state.items() if k not in ("recent_failures", "last_user_at", "persona")}
+        cur = {k: v for k, v in self.state.items() if k not in ("recent_failures", "last_user_at", "persona", "game_mode")}
         now = self.clock()  # 2026-12-11: the LLM gets the current and elapsed time (timectx)
         block = timectx.now_block(now, cur, self.state.get("last_user_at"))
         self.state["last_user_at"] = now.isoformat(timespec="seconds")
@@ -488,6 +488,14 @@ class Head:
             self.log_event("llm_error", model=self.model_name, error=type(e).__name__)
         self.log_event("persona_retry", why=why, better=better)
         return second if better else first
+
+    # ---- mode (TASK-32, DESIGN v0.30)
+    def set_game_mode(self, on: bool) -> list:
+        """The button on the screen. Saved, so the choice survives a restart."""
+        self.state["game_mode"] = on
+        self.log_event("game_mode", on=on)
+        self._save_state()
+        return []
 
     # ---- tools
     def _call_tool(self, name: str, args: dict):

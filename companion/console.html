@@ -34,12 +34,14 @@ body { box-sizing: border-box; padding-right: 36vw; }
 <div id="status">connecting</div>
 <div id="log"></div>
 <div id="approvals"></div>
-<div id="bar"><input id="text" autocomplete="off"><button id="send">Send</button><button id="voice"></button></div>
+<div id="bar"><input id="text" autocomplete="off"><button id="send">Send</button><button id="voice"></button><button id="game" hidden></button></div>
 <iframe id="avatar" src="/avatar" title="avatar"></iframe>
 <script>
 "use strict";
 const logEl = document.getElementById("log");
-const st = { model: "", busy: false, thinking: false, connected: false };
+const st = { model: "", busy: false, thinking: false, connected: false, mode: "", game_mode: false };
+// TASK-32: the mode is decided by the head from the programs that use the GPU
+const MODES = { work: "作業", game: "ゲーム", rest: "休憩", stream: "配信", unknown: "不明（GPUの見張りが失敗）" };
 let ws = null;
 
 function line(text, cls) {
@@ -53,8 +55,12 @@ function line(text, cls) {
 function showStatus() {
   document.getElementById("status").textContent =
     (st.connected ? "connected" : "disconnected") + " | model: " + st.model +
+    (MODES[st.mode] ? " | モード: " + MODES[st.mode] : "") +
     (st.thinking ? " | thinking" : "") + (st.busy ? " | busy" : "") +
     (voice.on && voice.bad ? " | voice: error" : "");
+  const g = document.getElementById("game");
+  g.hidden = !st.mode;
+  g.textContent = st.game_mode ? "ゲームモード: オン" : "ゲームモード: オフ";
 }
 
 function send(obj) {
@@ -518,7 +524,7 @@ function handle(e) {
   if (e.type === "say") { if (e.face) toAvatar({ type: "face", name: e.face, level: e.face_level }); talk(e); if ((e.kind || "reply") === "reply") rich(e.text); else line(e.text, e.kind); }
   else if (e.type === "user_message") { hush(); line("you: " + e.text, "you"); }
   else if (e.type === "state") {
-    for (const k of ["model", "busy", "thinking"]) if (k in e) st[k] = e[k];
+    for (const k of ["model", "busy", "thinking", "mode", "game_mode"]) if (k in e) st[k] = e[k];
     showStatus();
   } else if (e.type === "approval_request") addApproval(e);
   else if (e.type === "progress") showProgress(e);
@@ -548,6 +554,7 @@ function sendText() {
 }
 
 document.getElementById("send").onclick = sendText;
+document.getElementById("game").onclick = () => send({ type: "game_mode", on: !st.game_mode });
 document.getElementById("voice").onclick = () => {
   voice.on = !voice.on;
   localStorage.setItem("voice", voice.on ? "on" : "off");

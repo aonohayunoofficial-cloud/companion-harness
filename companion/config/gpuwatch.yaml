@@ -11,6 +11,8 @@ heavy_mb: 4000       # any program: MB (starting point in the spec)
 calm_load: 20        # a program already yielded to counts until it is below both
 calm_mb: 1500
 named: [obs64.exe, obs32.exe]
+# games that no known launcher starts: Mabinogi, Mabinogi Mobile
+games: [Client.exe, MabinogiMobile.exe]
 launchers: [steam.exe, EpicGamesLauncher.exe, EAAntiCheat.GameServiceLauncher.exe]
 # parts of Windows and of the launchers themselves
 ignore: [System, dwm.exe, explorer.exe, csrss.exe, steamwebhelper.exe, steamservice.exe,
