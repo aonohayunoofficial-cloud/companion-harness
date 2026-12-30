@@ -58,7 +58,8 @@ function showStatus() {
     (st.connected ? "connected" : "disconnected") + " | model: " + st.model +
     (MODES[st.mode] ? " | モード: " + MODES[st.mode] : "") +
     (st.thinking ? " | thinking" : "") + (st.busy ? " | busy" : "") +
-    (voice.on && voice.bad ? " | voice: error" : "");
+    (!voice.on || !voice.bad ? "" : voice.blocked
+      ? " | 音が止められています。画面を一度クリックしてください" : " | voice: error");
   const g = document.getElementById("game");
   g.hidden = !st.mode;
   document.getElementById("ask").hidden = !st.ask;
@@ -413,7 +414,7 @@ function moveMouth(e) {
 // TASK-17: the voice. Sentences are made one by one and played as soon as each is ready.
 const VOICE_LIMIT = 400;
 const voice = { on: localStorage.getItem("voice") !== "off", ctx: null, node: null, gen: 0,
-  making: Promise.resolve(), playing: Promise.resolve(), played: 0, bad: false };
+  making: Promise.resolve(), playing: Promise.resolve(), played: 0, bad: false, blocked: false };
 
 function toAvatar(msg) {
   const f = document.getElementById("avatar");
@@ -431,7 +432,12 @@ function wakeAudio() {
   // Browsers allow sound only after a click or a key, so this also runs when text is sent.
   if (!voice.on) return;
   if (!voice.ctx) voice.ctx = new AudioContext();
-  if (voice.ctx.state !== "running") voice.ctx.resume().catch(() => {});
+  if (voice.ctx.state === "running") return;
+  voice.ctx.resume().then(() => {
+    if (!voice.blocked) return;
+    voice.blocked = voice.bad = false;
+    showStatus();
+  }).catch(() => {});
 }
 
 function hush() {
@@ -518,6 +524,7 @@ function speak(text) {
         voice.bad = false;
       } catch (err) {
         voice.bad = true;
+        voice.blocked = err.message === "sound is blocked";
         moveMouth({ text: part });
       }
       showStatus();
@@ -535,6 +542,7 @@ function handle(e) {
   else if (e.type === "state") {
     for (const k of ["model", "busy", "thinking", "mode", "game_mode", "ask"]) if (k in e) st[k] = e[k];
     if ("mode" in e) restAvatar();
+    if (e.page) checkPage(e.page);
     showStatus();
   } else if (e.type === "approval_request") addApproval(e);
   else if (e.type === "progress") showProgress(e);
@@ -554,6 +562,15 @@ function connect() {
   ws.onmessage = (m) => { let e; try { e = JSON.parse(m.data); } catch (err) { return; } handle(e); };
 }
 
+// TASK-31: after an update the page that stayed open is old, so it loads itself again.
+let pageId = "";
+function checkPage(id) {
+  if (!pageId) { pageId = id; return; }
+  if (id === pageId) return;
+  sessionStorage.setItem("draft", document.getElementById("text").value);
+  location.reload();
+}
+
 function sendText() {
   const t = document.getElementById("text");
   const v = t.value.trim();
@@ -564,6 +581,8 @@ function sendText() {
 }
 
 document.getElementById("send").onclick = sendText;
+// Any click or key lets the browser play sound, so she can speak first later.
+for (const t of ["pointerdown", "keydown"]) document.addEventListener(t, wakeAudio);
 document.getElementById("wake").onclick = () => { wakeAudio(); send({ type: "wake" }); };
 document.getElementById("game").onclick = () => send({ type: "game_mode", on: !st.game_mode });
 document.getElementById("voice").onclick = () => {
@@ -577,6 +596,8 @@ showVoiceButton();
 document.getElementById("text").addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && !ev.isComposing) sendText();
 });
+document.getElementById("text").value = sessionStorage.getItem("draft") || "";
+sessionStorage.removeItem("draft");
 showStatus();
 connect();
 </script>

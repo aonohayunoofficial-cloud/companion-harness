@@ -68,6 +68,15 @@ def read_plain_file(path: str, limit: int) -> bytes:
     return data if len(data) <= limit else b""
 
 
+def page_id(*paths) -> str:
+    """TASK-31: changes when a page file changes, so an open page knows it is old."""
+    h = hashlib.sha256()
+    for p in paths:
+        with open(p, "rb") as f:
+            h.update(hashlib.sha256(f.read()).digest())
+    return h.hexdigest()[:16]
+
+
 def console_csp(html: bytes, port: int) -> str:
     """CSP for console.html (R2c-3b-3). The inline script runs only if its sha256 matches."""
     text = html.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
@@ -184,6 +193,7 @@ class Hub:
         self.log_failure = None  # TASK-21: type name of the last swallowed server error (no message text)
         self.watch = None  # TASK-32: set by start_watch; without it no mode is sent
         self._mode_sent = {}
+        self.page_id = None  # TASK-31: set by main()
         self._out_lock = threading.Lock()  # TASK-26: guards only the queue and the sender flag (held briefly)
         # TASK-27: (conn, targets, events); conn for one body, else targets = set fixed at queue time
         self._outq = deque()
@@ -323,7 +333,8 @@ class Hub:
         with self.lock:
             evs = [self.head.event("state", model=self.head.model_name,
                                    busy=self.head.busy, thinking=False,
-                                   **self._stay(), **self._mode())]  # TASK-21/32: the body learns the level and mode on connect
+                                   **self._stay(), **self._mode(),
+                                   **({"page": self.page_id} if self.page_id else {}))]  # TASK-21/32: the body learns the level and mode on connect
             evs += self.head.pending_events()
             self._enqueue_initial(evs, conn)  # TASK-27: initial first; earlier broadcasts skip this body
         self._drain()  # TASK-26: send outside self.lock
@@ -620,6 +631,7 @@ def main():
     if srv.hub.voice is not None:
         srv.hub.voice.warm()  # TASK-17
     srv.hub.start_watch(make_watch())  # TASK-32
+    srv.hub.page_id = page_id(srv.hub.console_path, os.path.join(HERE, "avatar.html"))  # TASK-31
     print("head ready: model=%s url=http://127.0.0.1:%d/" % (head.model_name, port), flush=True)
     try:
         srv.serve_forever()
