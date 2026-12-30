@@ -61,44 +61,42 @@ def find(rows, procs: dict, cfg: dict, active=(), known=None) -> dict:
     return out
 
 
-def mode_of(active: dict) -> str:
-    """"stream" | "rest" | "agent" for Judge.active. During a game or OBS the user may be
-    streaming, so the companion stays awake to help; it rests only for other heavy work."""
-    if any(why in ("game", "named") for why in active.values()):
+def mode_of(active: dict, game_mode: bool = False) -> str:
+    """"stream" | "game" | "rest" | "work" for Judge.active (DESIGN v0.30).
+    An open OBS counts as streaming. The companion rests only during a game that is not
+    streamed while game mode is off. Other heavy work (video editing, pictures) is "work"."""
+    whys = set(active.values())
+    if "named" in whys:
         return "stream"
-    return "rest" if active else "agent"
+    if "game" in whys:
+        return "game" if game_mode else "rest"
+    return "work"
 
 
 class Judge:
-    """Turns findings into "yield" (once) and "calm" (once, after calm_s quiet seconds)."""
+    """Keeps the programs in use. feed() returns "yield" when the first one appears and "calm"
+    when the last one is gone. Each program leaves after its own calm_s quiet seconds, so closing
+    OBS during a game changes the mode. Compare mode_of(active) after each feed for the mode."""
 
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self.streak = {}
         self.active = {}
-        self.quiet_since = None
+        self.quiet = {}
 
     def feed(self, now: float, found: dict):
         self.streak = {e: self.streak.get(e, 0) + 1 for e in found}
-        sure = {e: w for e, w in found.items()
-                if self.streak[e] >= self.cfg["heavy_count" if w == "heavy" else "game_count"]}
-        if not self.active:
-            if not sure:
-                return None
-            self.active = sure
-            self.quiet_since = None
-            return "yield"
-        self.active.update(sure)
-        if any(e in self.active for e in found):
-            self.quiet_since = None
+        was = bool(self.active)
+        self.active.update({e: w for e, w in found.items()
+                            if self.streak[e] >= self.cfg["heavy_count" if w == "heavy" else "game_count"]})
+        for e in list(self.active):
+            if e in found:
+                self.quiet.pop(e, None)
+            elif now - self.quiet.setdefault(e, now) >= self.cfg["calm_s"]:
+                del self.active[e], self.quiet[e]
+        if bool(self.active) == was:
             return None
-        if self.quiet_since is None:
-            self.quiet_since = now
-        if now - self.quiet_since < self.cfg["calm_s"]:
-            return None
-        self.active = {}
-        self.quiet_since = None
-        return "calm"
+        return "yield" if self.active else "calm"
 
 
 # ---- Windows part

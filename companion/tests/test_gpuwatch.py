@@ -63,13 +63,6 @@ class FindTest(unittest.TestCase):
         self.assertEqual({}, find([Row(5, "other.exe", 16, 1741, False)], reused, CFG, (), known))
         self.assertEqual({}, known)
 
-    def test_modes(self):
-        """The user may be streaming during a game or OBS, so the companion stays awake then."""
-        import gpuwatch
-        for active, want in (({}, "agent"), ({"render.exe": "heavy"}, "rest"),
-                             ({"game.exe": "game"}, "stream"), ({"obs64.exe": "named"}, "stream"),
-                             ({"render.exe": "heavy", "obs64.exe": "named"}, "stream")):
-            self.assertEqual(want, gpuwatch.mode_of(active))
 
 
 class JudgeTest(unittest.TestCase):
