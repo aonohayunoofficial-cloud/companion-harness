@@ -32,6 +32,7 @@ body { font-family: sans-serif; margin: 0; display: flex; flex-direction: column
 .setrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 8px 0; }
 .setrow select { min-width: 180px; }
 #ytbox { border-top: 1px solid #ccc; }
+#chtext { flex: 1; }
 #ytkey { flex: 1; -webkit-text-security: disc; }
 #setmsg { min-height: 1.5em; color: #06c; }
 body { box-sizing: border-box; padding-right: 36vw; }
@@ -50,6 +51,11 @@ body { box-sizing: border-box; padding-right: 36vw; }
 <div class="setrow"><input id="ytkey" type="text" autocomplete="off" spellcheck="false" placeholder="ここに貼り付け"></div>
 <div class="setrow"><button id="ytsave">保存</button><button id="ytcheck">接続を確認</button><button id="ytremove">消す</button></div>
 </div>
+<div id="chbox" hidden>
+<div class="setrow"><span>配信するチャンネル</span><b id="ytchannel"></b></div>
+<div class="setrow"><input id="chtext" autocomplete="off" spellcheck="false" placeholder="@ハンドル か チャンネルのURL"><button id="chsave">保存</button><button id="chremove">外す</button></div>
+<div class="sys">OBS を開いている間だけ、公開の配信を探してコメントを受け取ります。</div>
+</div>
 <div id="setmsg"></div>
 </div>
 <div id="log"></div>
@@ -63,6 +69,10 @@ const logEl = document.getElementById("log");
 const st = { model: "", busy: false, thinking: false, connected: false, mode: "", game_mode: false };
 // TASK-32: the mode is decided by the head from the programs that use the GPU
 const MODES = { work: "作業", game: "ゲーム", rest: "休憩", stream: "配信", unknown: "不明（GPUの見張りが失敗）" };
+// TASK-32: what happens with the live comments; "off" and "waiting" are not shown at the top
+const LIVE_WORDS = { looking: "配信を探しています", receiving: "受信中", refused: "断られました（利用枠かキーの制限）",
+  no_connection: "つながりません。やり直しています", bad_key: "キーが正しくありません",
+  unreadable: "キーを読めません", failed: "受信に失敗。やり直しています" };
 let ws = null;
 
 function line(text, cls) {
@@ -77,6 +87,8 @@ function showStatus() {
   document.getElementById("status").textContent =
     (st.connected ? "connected" : "disconnected") + " | model: " + st.model +
     (MODES[st.mode] ? " | モード: " + MODES[st.mode] : "") +
+    (LIVE_WORDS[st.comments] ? " | コメント: " + LIVE_WORDS[st.comments] +
+      (st.comments === "receiving" ? "（" + st.comment_count + "件）" : "") : "") +
     (st.thinking ? " | thinking" : "") + (st.busy ? " | busy" : "") +
     (!voice.on || !voice.bad ? "" : voice.blocked
       ? " | 音が止められています。画面を一度クリックしてください" : " | voice: error");
@@ -561,7 +573,7 @@ function handle(e) {
   if (e.type === "say") { if (e.kind === "ask") askLine = String(e.text); if (e.face) toAvatar({ type: "face", name: e.face, level: e.face_level }); talk(e); if ((e.kind || "reply") === "reply") rich(e.text); else line(e.text, e.kind); }
   else if (e.type === "user_message") { hush(); line("you: " + e.text, "you"); }
   else if (e.type === "state") {
-    for (const k of ["model", "busy", "thinking", "mode", "game_mode", "ask", "notify"]) if (k in e) st[k] = e[k];
+    for (const k of ["model", "busy", "thinking", "mode", "game_mode", "ask", "notify", "comments", "comment_count"]) if (k in e) st[k] = e[k];
     if ("mode" in e) restAvatar();
     if (e.page) checkPage(e.page);
     showStatus();
@@ -638,6 +650,8 @@ const FIELDS = [
   ["voice", "style", "話し方", { normal: "ふつう", calm: "落ち着いた", cheerful: "明るい", whisper: "ささやき", playful: "からかう感じ" }],
 ];
 const SET_WORDS = {
+  channel_saved: "チャンネルを登録しました", channel_removed: "チャンネルを外しました",
+  channel_not_found: "チャンネルが見つかりません", bad_channel: "@ハンドル か チャンネルのURL を入れてください",
   ok: "保存しました", bad_setting: "その値は使えません", saved: "キーを登録しました", removed: "キーを消しました",
   bad_format: "キーの形が違います。もう一度コピーしてください", connected: "YouTube に接続できました",
   bad_key: "キーが正しくありません", no_key: "キーが登録されていません",
@@ -669,6 +683,9 @@ function drawSettings(s) {
     box.appendChild(row);
   }
   byId("ytbox").hidden = !("youtube" in s);
+  byId("chbox").hidden = !s.live;
+  if (s.live) byId("ytchannel").textContent = s.live.channel || "未登録";
+  byId("chremove").disabled = !(s.live && s.live.channel);
   byId("ytstate").textContent = s.youtube ? "登録済み" : "未登録";
   byId("ytcheck").disabled = byId("ytremove").disabled = !s.youtube;
 }
@@ -701,6 +718,13 @@ byId("ytsave").onclick = () => {
   byId("ytkey").value = "";
   settingsCall({ youtube: "save", key });
 };
+byId("chsave").onclick = () => {
+  const channel = byId("chtext").value.trim();
+  if (!channel) return;
+  byId("chtext").value = "";
+  settingsCall({ youtube: "channel", channel });
+};
+byId("chremove").onclick = () => settingsCall({ youtube: "channel", channel: "" });
 byId("ytcheck").onclick = () => settingsCall({ youtube: "check" });
 byId("ytremove").onclick = () => { if (confirm("登録したキーを消しますか？")) settingsCall({ youtube: "remove" }); };
 

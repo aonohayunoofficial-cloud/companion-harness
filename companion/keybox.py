@@ -75,6 +75,13 @@ def remove(path: str) -> None:
         os.remove(path)
 
 
+def why(e) -> str:
+    """A FetchError from YouTube as a word for the screen."""
+    if e.status in (400, 401):
+        return "bad_key"
+    return "refused" if e.status in (403, 429) else "no_connection"
+
+
 def check(key: str) -> str:
     """Ask YouTube for a small fixed list. Only a result word comes back."""
     try:
@@ -82,7 +89,5 @@ def check(key: str) -> str:
                         accept=("application/json",), max_bytes=1 << 20, timeout=10,
                         total_timeout=20, max_redirects=0)
     except net_fetch.FetchError as e:
-        if e.status in (400, 401):
-            return "bad_key"
-        return "refused" if e.status in (403, 429) else "no_connection"
+        return why(e)
     return "connected"

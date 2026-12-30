@@ -87,6 +87,11 @@ class Memory:
                             (c.name, expires, c.site, c.user_id))
         return True
 
+    def remove(self, site: str, comment_id) -> None:
+        """The site deleted this comment."""
+        with self.db:
+            self.db.execute("DELETE FROM comments WHERE site = ? AND id = ?", (site, comment_id))
+
     def react(self, site: str, user_id: str, fact: str):
         """The streamer spoke about this viewer: keep the fact. None for an unknown viewer."""
         self.purge()

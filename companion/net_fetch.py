@@ -285,3 +285,32 @@ def fetch(url, **kw):
 def fetch_to(url, sink, **kw):
     """Public entry (body streamed into sink). Library errors become FetchError without their text."""
     return _wrap(_fetch_to, url, sink, **kw)
+
+
+def fetch_chunks(url, *, host_ok, accept, max_bytes, timeout=30, total_timeout=60,
+                 conn_factory=None, clock=time.monotonic):
+    """TASK-32: the body piece by piece as it arrives, for answers that stay open. Same checks as
+    fetch, no redirects. Library errors become FetchError without their text."""
+    def run():
+        start = clock()
+        conn, resp, status, host, *_ = _open(
+            url, host_ok=host_ok, accept=tuple(a.lower() for a in accept), max_bytes=max_bytes,
+            total_timeout=total_timeout, max_redirects=0,
+            conn_factory=conn_factory or _default_factory(timeout), clock=clock, start=start)
+        try:
+            n = 0
+            while chunk := resp.read1(CHUNK):
+                n += len(chunk)
+                if n > max_bytes:
+                    raise FetchError("too_large", status, host)
+                if clock() - start > total_timeout:
+                    raise FetchError("too_slow", status, host)
+                yield chunk
+        finally:
+            conn.close()
+    it = run()
+    try:
+        while (chunk := _wrap(next, it, None)) is not None:
+            yield chunk
+    finally:
+        it.close()

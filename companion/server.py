@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import keybox
 from gpuwatch import make_watch, mode_of
+import youtube_live
 from voice import Voice, speakable
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -187,6 +188,7 @@ class Hub:
         self.voice = (Voice(voice_cfg, settings=lambda: (getattr(head, "state", None) or {}).get("voice"))
                       if voice_cfg else None)  # TASK-17: starts on first use
         self.key_file = ((getattr(head, "cfg", None) or {}).get("youtube") or {}).get("key_file")  # TASK-32
+        self.live = None  # TASK-32: set by start_live
         self.lock = threading.Lock()
         self.clients = set()
         self.clients_lock = threading.Lock()
@@ -210,10 +212,14 @@ class Hub:
         out = fn() if fn is not None else {}
         if self.key_file:
             out["youtube"] = keybox.saved(self.key_file)
+        if self.live is not None:
+            out["live"] = self.live.status()
         return out
 
     def change_settings(self, msg: dict) -> str:
         """TASK-32: a result word for the screen. The key stays out of the head and its log."""
+        if msg.get("youtube") == "channel" and self.live is not None:
+            return self.live.set_channel(msg.get("channel"))
         if "youtube" in msg:
             return self._youtube(msg["youtube"], msg.get("key")) if self.key_file else "bad_setting"
         fn = getattr(self.head, "change_settings", None)
@@ -270,6 +276,24 @@ class Hub:
         # no notification over a game that is still open; the button is enough then
         return {"mode": mode, "game_mode": self._game_mode(), "ask": ask,
                 "notify": ask and not getattr(self.watch, "open_games", None)}
+
+    def start_live(self) -> None:
+        """TASK-32: only main() calls this, so tests never go to YouTube."""
+        if not self.key_file or self.watch is None:
+            return
+        d = self.head.cfg["paths"]["state_dir"]
+        self.live = youtube_live.Live(self.key_file, os.path.join(d, "youtube_channel.json"),
+                                      os.path.join(d, "viewers.db"),
+                                      lambda: self._seen_mode() == "stream",
+                                      lambda: self.broadcast([self.head.event("state", **self._live())]))
+        self.live.start()
+
+    def _live(self) -> dict:
+        """TASK-32: a state word and a number for the screen, never a comment."""
+        if self.live is None:
+            return {}
+        now = self.live.status()
+        return {"comments": now["state"], "comment_count": now["count"]}
 
     def _game_mode(self) -> bool:
         return (getattr(self.head, "state", None) or {}).get("game_mode") is True
@@ -371,7 +395,7 @@ class Hub:
         with self.lock:
             evs = [self.head.event("state", model=self.head.model_name,
                                    busy=self.head.busy, thinking=False,
-                                   **self._stay(), **self._mode(),
+                                   **self._stay(), **self._mode(), **self._live(),
                                    **({"page": self.page_id} if self.page_id else {}))]  # TASK-21/32: the body learns the level and mode on connect
             evs += self.head.pending_events()
             self._enqueue_initial(evs, conn)  # TASK-27: initial first; earlier broadcasts skip this body
@@ -477,6 +501,8 @@ class Hub:
             self._ticker.join(2)
         if self.watch is not None:
             self.watch.stop()
+        if self.live is not None:
+            self.live.stop()
         if self.voice is not None:
             self.voice.stop()
         fn = getattr(self.head, "shutdown_background", None)
@@ -694,6 +720,7 @@ def main():
     if srv.hub.voice is not None:
         srv.hub.voice.warm()  # TASK-17
     srv.hub.start_watch(make_watch())  # TASK-32
+    srv.hub.start_live()  # TASK-32
     srv.hub.page_id = page_id(srv.hub.console_path, os.path.join(HERE, "avatar.html"))  # TASK-31
     print("head ready: model=%s url=http://127.0.0.1:%d/" % (head.model_name, port), flush=True)
     try:
