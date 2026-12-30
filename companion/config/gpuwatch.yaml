@@ -1,0 +1,20 @@
+# gpuwatch.yaml - when the companion yields the GPU (TASK-31). All numbers are provisional.
+version: 1
+interval_s: 5        # wait between two looks
+game_count: 2        # looks in a row before yielding to a game or a named program
+heavy_count: 3       # the same for any other heavy program
+calm_s: 300          # quiet seconds before the companion asks to come back
+game_load: 3         # a launcher's child counts as a game from this GPU %
+game_mb: 2000        # or from this many MB
+heavy_load: 50       # any program: GPU %
+heavy_mb: 4000       # any program: MB (starting point in the spec)
+calm_load: 20        # a program already yielded to counts until it is below both
+calm_mb: 1500
+named: [obs64.exe, obs32.exe]
+launchers: [steam.exe, EpicGamesLauncher.exe, EAAntiCheat.GameServiceLauncher.exe]
+# parts of Windows and of the launchers themselves
+ignore: [System, dwm.exe, explorer.exe, csrss.exe, steamwebhelper.exe, steamservice.exe,
+         steamerrorreporter.exe, gameoverlayui.exe, gameoverlayui64.exe, EpicWebHelper.exe,
+         wallpaper32.exe, wallpaper64.exe]
+# the companion's own programs; ignored only when they run as this Windows user
+own: [ollama.exe, ollama_llama_server.exe, llama-server.exe, python.exe, msedge.exe]
