@@ -53,6 +53,18 @@ class OllamaLLM:
         return data["message"]
 
 
+    def load(self) -> bool:
+        """TASK-31: a request with no prompt loads the model. num_ctx must be the same as in chat,
+        or the first chat would load it again. Never raises."""
+        url = self.url[: -len("/api/chat")] + "/api/generate"
+        try:
+            r = self.session.post(url, json={"model": self.model, "stream": False,
+                                             "options": {"num_ctx": self.num_ctx}},
+                                  timeout=self.timeout_s, allow_redirects=False)
+        except requests.RequestException:
+            return False
+        return r.status_code == 200
+
     def unload(self) -> bool:
         """keep_alive 0 with no prompt unloads the model (SPEC-VRAM-001). Never raises."""
         url = self.url[: -len("/api/chat")] + "/api/generate"

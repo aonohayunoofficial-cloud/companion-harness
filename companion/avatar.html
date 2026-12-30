@@ -148,7 +148,7 @@ async function main() {
   let shown = -1;
   const blink = () => {
     if (!canBlink) return;
-    const lid = lidNow();
+    const lid = Math.max(lidNow(), nap.lid());
     if (lid === shown) return;
     shown = lid;
     face.setValue("blink", lid);
@@ -251,6 +251,7 @@ async function main() {
     if (!d) return;
     if (d.type === "level") { level = Number(d.value) || 0; return; }
     if (d.type === "face") { showFace(d); return; }
+    if (d.type === "rest") { nap.set(d.on === true, d.id); return; }
     if (d.type === "hush") { spoken = null; queue = []; level = 0; beat = 0; return; }
     if ((d.type !== "talk" && d.type !== "voice") || typeof d.text !== "string") return;
     if (d.type === "voice") {
@@ -819,7 +820,8 @@ async function main() {
     };
     return { feel, wear, showFace };
   };
-  let feel = () => {};
+  // Without faces the neck still has to start from zero, because the rest is mixed in after it.
+  let feel = () => { for (const n of ["neck", "head"]) if (bone(n)) bone(n).rotation.set(0, 0, 0); };
   let wear = () => {};
   let showFace = () => {};
   try {
@@ -834,6 +836,87 @@ async function main() {
     document.body.dataset.face = "error";
   }
 
+  // Rest (TASK-31). Intent: while a game has the GPU she dozes. The user picked these two poses.
+  // Angles are degrees; the arms are solved once so that the hands meet in front of the hips.
+  const makeRest = () => {
+    const P = [
+      { id: 1, lean: 4, neck: 10, head: 14, yaw: 0, roll: 5, lid: 0.75 },
+      { id: 2, lean: 0, neck: 3, head: 5, yaw: 4, roll: 18, lid: 1 },
+    ];
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const place = (n) => { const b = bone(n); b.updateWorldMatrix(true, false); return b.getWorldPosition(V(0, 0, 0)); };
+    const arms = ["left", "right"].flatMap((s) => ["UpperArm", "LowerArm", "Hand"].map((p) => s + p));
+    const body = ["spine", "chest", ...arms].filter((n) => bone(n));
+    const euler = new THREE.Euler();
+    const angles = (x, y, z) => new THREE.Quaternion().setFromEuler(euler.set(-sign * x * RAD, y * RAD, -sign * z * RAD));
+    const aim = (n, child, dir) => {
+      const b = bone(n);
+      const c = bone(child);
+      if (!c) return;
+      b.parent.updateWorldMatrix(true, false);
+      const q = b.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+      b.quaternion.setFromUnitVectors(c.position.clone().normalize(), dir.clone().normalize().applyQuaternion(q));
+    };
+    const reach = (n, target, pole, hand) => {
+      const s = place(n + "UpperArm");
+      const a = bone(n + "LowerArm").position.length();
+      const b = bone(n + "Hand").position.length();
+      const d = target.clone().sub(s);
+      const len = Math.max(Math.abs(a - b) * 1.05 + 0.02, Math.min(d.length(), (a + b) * 0.995));
+      d.normalize();
+      const along = (a * a + len * len - b * b) / (2 * a * len);
+      const off = a * Math.sqrt(Math.max(0, 1 - along * along));
+      const p = pole.clone().addScaledVector(d, -pole.dot(d)).normalize();
+      const elbow = s.clone().addScaledVector(d, a * along).addScaledVector(p, off);
+      const wrist = s.clone().addScaledVector(d, len);
+      aim(n + "UpperArm", n + "LowerArm", elbow.clone().sub(s));
+      aim(n + "LowerArm", n + "Hand", wrist.clone().sub(elbow));
+      aim(n + "Hand", n + "MiddleProximal", hand);
+    };
+    const base = new Map(body.map((n) => [n, bone(n).quaternion.clone()]));
+    for (const p of P) {
+      for (const n of ["spine", "chest"]) if (bone(n)) bone(n).quaternion.copy(angles(p.lean * 0.5, 0, 0));
+      if (arms.every((n) => bone(n))) {
+        const k = (bone("leftLowerArm").position.length() + bone("leftHand").position.length()) / 0.45;
+        const h = place("hips");
+        for (const [n, s] of [["left", 1], ["right", -1]]) {
+          reach(n, V(h.x + s * 0.06 * k, h.y + 0.02 * k, h.z + 0.14 * k), V(s, -0.1, -0.6), V(-s * 0.7, -0.7, 0.1));
+        }
+      }
+      p.q = new Map(body.map((n) => [n, bone(n).quaternion.clone()]));
+      for (const n of body) bone(n).quaternion.copy(base.get(n));
+    }
+    scene.updateMatrixWorld(true);
+    let on = false;
+    let pose = P[0];
+    let r = 0;
+    let time = 0;
+    const ease = () => r * r * (3 - 2 * r);
+    document.body.dataset.rest = "off";
+    return {
+      set(want, id) {
+        if (want === on && !id) return;
+        on = want;
+        if (on) pose = P.find((p) => p.id === id) || P[Math.floor(Math.random() * P.length)];
+        document.body.dataset.rest = on ? "on" : "off";
+      },
+      lid: () => pose.lid * ease(),
+      move() {
+        if (!on && r === 0) return;
+        r = Math.max(0, Math.min(1, r + (on ? DT : -DT) / 1.6));
+        time += DT;
+        const e = ease();
+        for (const n of body) bone(n).quaternion.slerpQuaternions(base.get(n), pose.q.get(n), e);
+        const nod = Math.sin(time * 1.3) * 1.5;
+        if (bone("neck")) bone("neck").quaternion.slerp(angles(pose.neck, pose.yaw * 0.4, pose.roll * 0.4), e);
+        if (bone("head")) bone("head").quaternion.slerp(angles(pose.head + nod, pose.yaw * 0.6, pose.roll * 0.6), e);
+      },
+    };
+  };
+  const nap = makeRest();
+  const feelFace = feel;
+  feel = () => { feelFace(); nap.move(); };
+
   // Fixed steps: the spring settings were tuned at 60 steps per second.
   let last = performance.now();
   let rest = 0;
@@ -846,6 +929,7 @@ async function main() {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+  if (parent !== window) parent.postMessage({ type: "ready" }, location.origin);
 }
 
 main().catch((e) => {

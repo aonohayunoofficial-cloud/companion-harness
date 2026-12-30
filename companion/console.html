@@ -34,6 +34,7 @@ body { box-sizing: border-box; padding-right: 36vw; }
 <div id="status">connecting</div>
 <div id="log"></div>
 <div id="approvals"></div>
+<div id="ask" class="ap" hidden>休憩から戻っていいか、聞いています。 <button id="wake">戻っていいよ</button></div>
 <div id="bar"><input id="text" autocomplete="off"><button id="send">Send</button><button id="voice"></button><button id="game" hidden></button></div>
 <iframe id="avatar" src="/avatar" title="avatar"></iframe>
 <script>
@@ -60,6 +61,7 @@ function showStatus() {
     (voice.on && voice.bad ? " | voice: error" : "");
   const g = document.getElementById("game");
   g.hidden = !st.mode;
+  document.getElementById("ask").hidden = !st.ask;
   g.textContent = st.game_mode ? "ゲームモード: オン" : "ゲームモード: オフ";
 }
 
@@ -418,6 +420,13 @@ function toAvatar(msg) {
   if (f && f.contentWindow) f.contentWindow.postMessage(msg, location.origin);
 }
 
+// TASK-31: the avatar page loads slowly, so it says when it is ready and is told again.
+function restAvatar() { toAvatar({ type: "rest", on: st.mode === "rest" }); }
+addEventListener("message", (ev) => {
+  const f = document.getElementById("avatar");
+  if (ev.origin === location.origin && ev.source === f.contentWindow && ev.data && ev.data.type === "ready") restAvatar();
+});
+
 function wakeAudio() {
   // Browsers allow sound only after a click or a key, so this also runs when text is sent.
   if (!voice.on) return;
@@ -524,7 +533,8 @@ function handle(e) {
   if (e.type === "say") { if (e.face) toAvatar({ type: "face", name: e.face, level: e.face_level }); talk(e); if ((e.kind || "reply") === "reply") rich(e.text); else line(e.text, e.kind); }
   else if (e.type === "user_message") { hush(); line("you: " + e.text, "you"); }
   else if (e.type === "state") {
-    for (const k of ["model", "busy", "thinking", "mode", "game_mode"]) if (k in e) st[k] = e[k];
+    for (const k of ["model", "busy", "thinking", "mode", "game_mode", "ask"]) if (k in e) st[k] = e[k];
+    if ("mode" in e) restAvatar();
     showStatus();
   } else if (e.type === "approval_request") addApproval(e);
   else if (e.type === "progress") showProgress(e);
@@ -554,6 +564,7 @@ function sendText() {
 }
 
 document.getElementById("send").onclick = sendText;
+document.getElementById("wake").onclick = () => { wakeAudio(); send({ type: "wake" }); };
 document.getElementById("game").onclick = () => send({ type: "game_mode", on: !st.game_mode });
 document.getElementById("voice").onclick = () => {
   voice.on = !voice.on;

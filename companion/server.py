@@ -219,19 +219,29 @@ class Hub:
         """TASK-32: mode and game_mode for a state event. Call it under self.lock."""
         if self.watch is None:
             return {}
-        on = (getattr(self.head, "state", None) or {}).get("game_mode") is True
-        mode = "unknown" if self.watch.broken else mode_of(self.watch.active, on)
-        return {"mode": mode, "game_mode": on}
+        # TASK-31: the rest goes on after the game until the user lets her come back
+        mode = "rest" if getattr(self.head, "resting", False) else self._seen_mode()
+        return {"mode": mode, "game_mode": self._game_mode(), "ask": getattr(self.head, "asking", False)}
+
+    def _game_mode(self) -> bool:
+        return (getattr(self.head, "state", None) or {}).get("game_mode") is True
+
+    def _seen_mode(self) -> str:
+        """TASK-31: the mode from the programs alone."""
+        return "unknown" if self.watch.broken else mode_of(self.watch.active, self._game_mode())
 
     def refresh_mode(self) -> None:
         """TASK-32: send the mode when it changed. The program names go to the log only."""
         with self.lock:
+            step = getattr(self.head, "rest_step", None)  # TASK-31
+            evs = self._run(step, self._seen_mode()) if step and self.watch is not None else []
             now = self._mode()
             if now != self._mode_sent:
                 self._mode_sent = now
                 self._enqueue([self.head.event("state", **now)])
                 self.head.log_event("mode", programs=sorted(self.watch.active),
                                     error=self.watch.error, **now)
+            self._enqueue(evs)
         self._drain()
 
     def _enqueue(self, events: list, conn=None) -> None:
@@ -380,6 +390,10 @@ class Hub:
         elif t == "game_mode" and isinstance(msg.get("on"), bool):  # TASK-32
             self._call_send(self.head.set_game_mode, msg["on"])
             self.refresh_mode()
+        elif t == "wake":  # TASK-31: the button; ignored when the game got busy again
+            if getattr(self.head, "asking", False):
+                self._call_send(self.head.wake, True)
+                self.refresh_mode()
         elif t == "download_cancel":
             self._call_send(self.head.cancel_background)  # TASK-26
         else:

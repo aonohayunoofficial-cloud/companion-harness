@@ -24,6 +24,7 @@ from turn import build_messages, strip_thinking
 import faces
 import inventory
 import persona
+import rest
 import timectx
 from model_install import name_ok as _name_ok
 
@@ -203,6 +204,11 @@ class Head:
         if self.faces_on:
             self.system_prompt += faces.RULE
         self.persona = persona.Persona(cfg.get("persona"))  # TASK-17: off without the section
+        self.lines = rest.Lines()
+        self.resting = False  # TASK-31: memory only; a restart starts awake
+        self.asking = False  # TASK-31: she asked to come back and waits for the button
+        self._free_tries = 0
+        self.llm_loading = None
         self.state = self._load_or_migrate()
         # R2c-3c-2: one background job (download) at a time. The server replaces emit / run_locked.
         self.bg = None
@@ -368,6 +374,8 @@ class Head:
         self._stay_touch()  # TASK-21: a user message is an operation for the idle check
         self._stay_ran = False  # TASK-21: this turn has not started a gpu_job yet
         done = self._persona_command(text)  # TASK-17: changed by the code, not the LLM
+        if done is None and self.resting:
+            done = self._rest_reply(text)  # TASK-31: the LLM stays out of the GPU
         out += self._run_turn(text) if done is None else done
         self._stay_after_turn()  # TASK-21: conversation count after the turn; events unchanged
         return out
@@ -488,6 +496,61 @@ class Head:
             self.log_event("llm_error", model=self.model_name, error=type(e).__name__)
         self.log_event("persona_retry", why=why, better=better)
         return second if better else first
+
+    # ---- rest (TASK-31, DESIGN v0.29 / v0.30)
+    def _rest_line(self, scene: str) -> str:
+        name = self.persona.now(self.state.get("persona"))["name"] if self.persona.on else None
+        return self.lines.pick(name, scene)
+
+    def _free_gpu(self) -> bool:
+        comfy = rest.free_comfy((self.cfg.get("comfy") or {}).get("comfy_port"))
+        ok = self._release_llm() and comfy
+        self.log_event("rest", result="gpu_free" if ok else "gpu_free_failed", comfy=comfy)
+        return ok
+
+    def rest_step(self, mode: str) -> list:
+        """Called after every look at the GPU with the mode of the programs. A picture being
+        drawn is finished first, because the caller waits for the same lock."""
+        if mode == "unknown":  # the watch failed; game mode is then the way out
+            return self.wake() if self.resting and self.state.get("game_mode") is True else []
+        out = []
+        if not self.resting:
+            if mode != "rest":
+                return []
+            self.resting, self.asking, self._free_tries = True, False, 3
+            self.log_event("rest", result="start")
+            out = [self.say(text=self._rest_line("yield"), kind="reply")]
+        elif mode == "rest":
+            self.asking = False
+        elif mode == "work":
+            if not self.asking:
+                self.asking = True
+                out = [self.say(text=self._rest_line("ask"), kind="ask")]  # text only, no voice
+        else:
+            return self.wake()
+        if self._free_tries:
+            self._free_tries = 0 if self._free_gpu() else self._free_tries - 1
+        return out
+
+    def wake(self, load: bool = False) -> list:
+        """End the rest. load = read the LLM in now; not done while a game needs the GPU."""
+        if not self.resting:
+            return []
+        self.resting = self.asking = False
+        self.log_event("rest", result="end")
+        fn = getattr(self.llm, "load", None)
+        if load and fn is not None:
+            self.llm_loading = threading.Thread(target=fn, name="llm-load", daemon=True)
+            self.llm_loading.start()
+        return [self.say(text=self._rest_line("back"), kind="reply")]
+
+    def _rest_reply(self, text: str) -> list:
+        """An answer without the LLM. Kept in the history, so the talk can go on after the rest."""
+        line = self._rest_line("ask" if self.asking else "rest")
+        self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": line}]
+        self._trim_history()
+        self._save_state()
+        return [self.say(text=line, kind="reply")]
 
     # ---- mode (TASK-32, DESIGN v0.30)
     def set_game_mode(self, on: bool) -> list:
@@ -928,6 +991,9 @@ class Head:
             out += self._approval_closed(rec)
         extra = {"approval_id": aid}
         peek = self.approvals.pending.get(aid)
+        if (approved and self.resting and peek is not None
+                and (self.tools.get(peek["tool"]) or {}).get("gpu_job")):  # TASK-31: stays pending
+            return out + [self.say(text=self._rest_line("rest"), kind="reply")]
         if approved and peek is not None and peek.get("card"):
             chosen = peek["card"].get("proposed")
             if isinstance(name, str) and name and name != chosen:
