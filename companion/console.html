@@ -584,9 +584,9 @@ function handle(e) {
     if ("mode" in e) restAvatar();
     if (e.page) checkPage(e.page);
     showStatus();
-  else if (e.type === "screen_ask") byId("screenask").hidden = false;
+  } else if (e.type === "screen_ask") byId("screenask").hidden = false;
   else if (e.type === "screen_go") startShare();
-  } else if (e.type === "approval_request") addApproval(e);
+  else if (e.type === "approval_request") addApproval(e);
   else if (e.type === "progress") showProgress(e);
   else if (e.type === "screen" && e.kind === "model_cards") addCards(e);
   else if (e.type === "screen" && e.kind === "image") addImage(e);
