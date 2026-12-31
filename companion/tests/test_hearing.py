@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 import yaml
@@ -51,10 +52,19 @@ class FakeLLM:
         return self.ok
 
 
+def remove(path):
+    """Windows keeps the worker's log open for a moment after the worker was stopped."""
+    for _ in range(50):
+        shutil.rmtree(path, True)
+        if not os.path.exists(path):
+            return
+        time.sleep(0.1)
+
+
 class HearingTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(dir=HERE)
-        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.addCleanup(remove, self.dir)
 
     def ears(self):
         worker = os.path.join(self.dir, "worker.py")

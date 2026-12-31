@@ -74,6 +74,20 @@ def fit(text: str, name) -> str:
     return ANY_CALL.sub(lambda m: name, text) if name else text
 
 
+def _plain(text: str) -> str:
+    """Katakana as hiragana, small letters, no spaces: speech recognition may use either."""
+    return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in text.lower() if not c.isspace())
+
+
+def calls(text: str, own_name) -> bool:
+    """TASK-32: the companion's own name is in the words."""
+    return bool(own_name) and _plain(own_name) in _plain(text)
+
+
+def _own_rule(now: dict) -> str:
+    return "- あなたの名前は「" + now["own_name"] + "」。\n" if now.get("own_name") else ""
+
+
 def _call_rule(now: dict) -> str:
     name = now.get("user_name")
     return ("- ユーザーのことは「" + name + "」と呼ぶ。毎回は呼ばず、自然な所だけで使う。"
@@ -116,6 +130,9 @@ class Persona:
         name = clean_name(s.get("user_name")) or clean_name(self.default.get("user_name"))
         if name:  # TASK-32: without the setting nothing is told about it
             out["user_name"] = name
+        own = clean_name(s.get("own_name"))
+        if own:
+            out["own_name"] = own
         return out
 
     def pick(self, now: dict):
@@ -140,7 +157,7 @@ class Persona:
                 "- 口調: " + p["speech"] + "いつもと違う面を出す時も、この口調を保つ。\n"
                 "- 荒い言葉や乱暴な言い方は、" + p["rough"] + "。相手が悲しんでいる時は、相手に向けない。\n"
                 "- 自分のことは「" + now["first_person"] + "」と呼ぶ。ほかの一人称は使わない。\n"
-                + _call_rule(now) +
+                + _call_rule(now) + _own_rule(now) +
                 "- 自然な日本語で話す。外国語について聞かれた時と固有名詞のほかは、別の言語を混ぜない。\n"
                 "- ユーザーが話していない出来事、失敗、約束を、あったことにしない。"
                 "叱る、からかう、ほめるのは、実際に話に出たことについてだけ。\n"
@@ -169,6 +186,8 @@ class Persona:
         s = re.sub(r"```.*?```|`[^`]*`|https?://\S+|\[[^\]]*\]", " ", text, flags=re.S)
         name = now.get("user_name")
         free = s.replace(name, " ") if name else s  # TASK-32: the chosen name itself is never a mistake
+        if now.get("own_name"):
+            free = free.replace(now["own_name"], " ")
         own = re.sub("「[^」]*」|『[^』]*』", " ", free)
         out = []
         if any(re.search(rx, own) for word, rx in FIRST.items() if word != now["first_person"]):

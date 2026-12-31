@@ -434,6 +434,24 @@ class Hub:
             self._enqueue(self._run(fn, *args))
         self._drain()
 
+    def _only_heard(self, text: str) -> bool:
+        """TASK-32: True when words spoken during a stream need no answer. They are shown only."""
+        fn = getattr(self.head, "listen", None)
+        if fn is None or self.watch is None:
+            return False
+        with self.lock:
+            if self._seen_mode() != "stream":
+                return False
+            try:
+                heard = fn(text)
+            except Exception as e:  # then it is handled like any other message
+                self.log_failure = type(e).__name__
+                return False
+            if heard:
+                self._enqueue([self.head.event("heard", text=text)])
+        self._drain()
+        return heard
+
     def on_text(self, text: str) -> None:
         try:
             msg = json.loads(text)
@@ -446,6 +464,8 @@ class Hub:
         if t == "user_message":
             s = str(msg.get("text", "")).strip()
             if not s:
+                return
+            if msg.get("spoken") is True and self._only_heard(s):  # TASK-32
                 return
             self.broadcast([self.head.event("user_message", text=s),
                             self.head.event("state", thinking=True)])

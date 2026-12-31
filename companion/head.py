@@ -120,6 +120,14 @@ DRAW_FAILED_NOTE = ("\n(System note: the picture was NOT made. The user has no p
 EMPTY_LINE = "ごめんなさい、うまく返事ができませんでした。もう一度言ってもらえますか？"
 
 
+# TASK-32: during a stream most words are not for the companion
+LISTEN_RULE = (
+    "あなたは、ゲーム配信の声を聞き分ける係。配信者のそばにはAIの相棒がいる。配信者が今、声に出した言葉に、相棒は返事をするべきか。\n"
+    "はい: 知りたいことをたずねる質問（時刻、日付、計算、言葉の意味、コメントの様子など）、「〜して」「〜教えて」などの頼みごと、遊びや雑談の誘い、相談、相棒との会話の続き。相棒の名前を呼んでいなくても「はい」。\n"
+    "いいえ: ゲームの中の出来事への反応や疑問、次の動きを自分で決める独り言、視聴者へのあいさつ・お礼・返事、配信のお知らせ、コメントの読み上げ。\n"
+    "「はい」か「いいえ」だけを書く。")
+
+
 def _is_number(v) -> bool:
     """TASK-21: a stay value counts only when it is a real number (not bool, not text such as
     an unmeasured placeholder), so the head never invents a number it was not given."""
@@ -213,6 +221,7 @@ class Head:
         self.small = None  # TASK-32: (name, LLM) for streams and games; None = never change
         self.resting = False  # TASK-31: memory only; a restart starts awake
         self.asking = False  # TASK-31: she asked to come back and waits for the button
+        self.overheard = []  # TASK-32: (time, words) not answered during a stream; memory only
         self._free_tries = 0
         self.llm_loading = None
         self.state = self._load_or_migrate()
@@ -396,6 +405,7 @@ class Head:
         self.state["last_user_at"] = now.isoformat(timespec="seconds")
         base = build_messages(self.system_prompt, profile, project, self.history, cur,
                               self.state["recent_failures"], user_text, block)
+        base = self._with_overheard(base)  # TASK-32: this call only, never saved in the history
         if self.persona.on:  # TASK-17: this call only, never saved in the history
             base, picked = self.persona.apply(base, self.state.get("persona"))
             self.log_event("persona", **picked)
@@ -464,6 +474,44 @@ class Head:
         self._trim_history()
         self._save_state()
         return events
+
+    # ---- listening during a stream (TASK-32, DESIGN v0.34)
+    def listen(self, text: str) -> bool:
+        """True = the words were only heard and get no answer. Her name always gets one;
+        otherwise the LLM judges whether the words are for her."""
+        now = self.persona.now(self.state.get("persona")) if self.persona.on else {}
+        named = persona.calls(text, now.get("own_name"))
+        answer = named or self._asked(text)
+        self.log_event("listen", answer=answer, named=named, **({} if answer else {"text": text}))
+        if answer:
+            return False
+        self.overheard = (self.overheard + [(self.clock(), text)])[-8:]
+        return True
+
+    def _asked(self, text: str) -> bool:
+        """A failure counts as "no": talking over a stream is worse than staying silent."""
+        recent = []
+        if self._stay_last is not None and (self.clock() - self._stay_last).total_seconds() < 60:
+            recent = [m for m in self.history if m["role"] in ("user", "assistant") and m.get("content")][-4:]
+        talk = "\n".join(("配信者: " if m["role"] == "user" else "相棒: ")
+                         + faces.TAG.sub("", str(m["content"])).strip()[:200] for m in recent)
+        try:
+            got = strip_thinking(self.llm.chat(
+                [{"role": "system", "content": LISTEN_RULE},
+                 {"role": "user", "content": "直前の会話:\n" + (talk or "なし") + "\n\n今の言葉:\n" + text}], []))
+        except Exception as e:  # only the type name is logged
+            self.log_event("llm_error", model=self.model_name, error=type(e).__name__)
+            return False
+        return str(got.get("content") or "").strip(" 　「\n").startswith("はい")
+
+    def _with_overheard(self, base: list) -> list:
+        said = [t for at, t in self.overheard if (self.clock() - at).total_seconds() < 180]
+        self.overheard = []
+        if not said:
+            return base
+        note = ("（仕組みからの情報。ユーザーが少し前に声に出していた言葉で、あなたへの言葉ではない: "
+                + " / ".join(said) + "）\n")
+        return base[:-1] + [dict(base[-1], content=note + base[-1]["content"])]
 
     # ---- personality (TASK-17, persona.py)
     def _persona_command(self, text: str):
@@ -612,13 +660,16 @@ class Head:
         for part, values in change.items():
             if part not in choices or not isinstance(values, dict) or not values:
                 return False
-            if part == "persona" and "user_name" in values:  # TASK-32: free text, checked by its form
-                values = dict(values, user_name=persona.clean_name(values["user_name"]))
-                if values["user_name"] is None:
-                    return False
-                change = dict(change, persona=values)
-            if any(v not in choices[part].get(k, ()) for k, v in values.items()
-                   if (part, k) != ("persona", "user_name")):
+            free = ("user_name", "own_name") if part == "persona" else ()
+            for k in free:  # TASK-32: free text, checked by its form
+                if k in values:
+                    # an empty own name takes the name away
+                    word = "" if k == "own_name" and values[k] == "" else persona.clean_name(values[k])
+                    if word is None:
+                        return False
+                    values = dict(values, **{k: word})
+                    change = dict(change, persona=values)
+            if any(v not in choices[part].get(k, ()) for k, v in values.items() if k not in free):
                 return False
         for part, values in change.items():
             old = self.persona.now(self.state.get(part)) if part == "persona" else self.state.get(part)

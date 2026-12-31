@@ -573,6 +573,7 @@ function showVoiceButton() {
 
 function handle(e) {
   if (e.type === "say") { if (e.kind === "ask") askLine = String(e.text); if (e.face) toAvatar({ type: "face", name: e.face, level: e.face_level }); talk(e); if ((e.kind || "reply") === "reply") rich(e.text); else line(e.text, e.kind); }
+  else if (e.type === "heard") line("you: " + e.text, "sys");
   else if (e.type === "user_message") { hush(); line("you: " + e.text, "you"); }
   else if (e.type === "state") {
     for (const k of ["model", "busy", "thinking", "mode", "game_mode", "ask", "notify", "comments", "comment_count", "ears"]) if (k in e) st[k] = e[k];
@@ -684,21 +685,22 @@ function drawSettings(s) {
     row.appendChild(sel);
     box.appendChild(row);
   }
-  if (s.persona && "user_name" in s.persona) {
-    // TASK-32: how she calls the user. Free text, so it is saved by the button or Enter.
+  const names = [["own_name", "相棒の名前", "ownname"], ["user_name", "あなたの呼ばれ方", "callname"]];
+  for (const [key, label, id] of s.persona ? names : []) {
+    // TASK-32: free text, so it is saved by the button or Enter.
     const row = document.createElement("div");
     row.className = "setrow";
     const name = document.createElement("span");
-    name.textContent = "あなたの呼ばれ方";
+    name.textContent = label;
     const input = document.createElement("input");
-    input.id = "callname";
+    input.id = id;
     input.maxLength = 20;
     input.autocomplete = "off";
-    input.value = s.persona.user_name;
+    input.value = s.persona[key] || "";
     const save = document.createElement("button");
-    save.id = "callsave";
+    save.id = id + "save";
     save.textContent = "保存";
-    save.onclick = () => settingsCall({ persona: { user_name: input.value } });
+    save.onclick = () => settingsCall({ persona: { [key]: input.value.trim() } });
     input.onkeydown = (ev) => { if (ev.key === "Enter" && !ev.isComposing) save.click(); };
     for (const el of [name, input, save]) row.appendChild(el);
     box.prepend(row);
@@ -753,7 +755,7 @@ byId("ytremove").onclick = () => { if (confirm("登録したキーを消しま�
 // the text goes the same way as typed text. Off after every page load, so it never listens unasked.
 const MIC = { block: 2048, before: 4, pause: 6, least: 2, most: 190, low: 0.012, high: 0.04 };
 const mic = { on: false, stream: null, ctx: null, node: null, floor: 0.004, before: [], said: null,
-  loud: 0, quiet: 0, deafUntil: 0, waiting: 0, error: "", sending: Promise.resolve() };
+  words: [], since: 0, loud: 0, quiet: 0, deafUntil: 0, waiting: 0, error: "", sending: Promise.resolve() };
 
 function micNote() {
   if (mic.error) return mic.error;
@@ -792,6 +794,16 @@ function micBlock(a) {
   if (mic.quiet >= MIC.pause || mic.said.length >= MIC.most) micEnd();
 }
 
+// Words that follow each other go out as one message: while more speech is coming in or being
+// turned into text, the earlier part waits, but not longer than 15 seconds.
+function micFlush() {
+  if (!mic.words.length) return;
+  if ((mic.said || mic.waiting) && performance.now() - mic.since < 15000) return;
+  const text = mic.words.reduce((a, b) => a + (/[。、！？!?]$/.test(a) ? "" : "、") + b);
+  mic.words = [];
+  send({ type: "user_message", text, spoken: true });
+}
+
 function micEnd() {
   const said = mic.said;
   mic.said = null;
@@ -802,7 +814,7 @@ function micEnd() {
     for (const a of said) for (const v of a) pcm[k++] = Math.round(Math.max(-1, Math.min(1, v)) * 32767);
     mic.waiting++;
     mic.sending = mic.sending.then(() => micSend(pcm.buffer));
-  }
+  } else micFlush();
   showStatus();
 }
 
@@ -812,11 +824,15 @@ async function micSend(body) {
     if (!r.ok) throw new Error("hear " + r.status);
     const text = (await r.json()).text;
     mic.error = "";
-    if (text && mic.on) send({ type: "user_message", text });
+    if (text && mic.on) {
+      if (!mic.words.length) mic.since = performance.now();
+      mic.words.push(text);
+    }
   } catch (err) {
     mic.error = "聞き取れませんでした";
   }
   mic.waiting--;
+  micFlush();
   showStatus();
 }
 
@@ -826,6 +842,7 @@ function micOff(error) {
   if (mic.stream) for (const t of mic.stream.getTracks()) t.stop();
   if (mic.ctx) mic.ctx.close().catch(() => {});
   mic.stream = mic.ctx = mic.node = mic.said = null;
+  mic.words = [];
   mic.before = [];
   showStatus();
 }
