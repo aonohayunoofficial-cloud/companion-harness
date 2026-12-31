@@ -105,8 +105,8 @@ class CommentsTest(unittest.TestCase):
         self.start([comment(1, "ラーメン食べた")], "ラーメンの話が来てるよ。")
         self.send(type="user_message", text="コメント来てる？")
         sent = self.h.llm.sent[0][-1]["content"]
-        self.assertIn("書いてあることを", sent)
-        self.assertIn("付け足さない", sent)
+        self.assertIn("本文に書かれている内容", sent)
+        self.assertIn("推測で足さない", sent)
 
 
 if __name__ == "__main__":
