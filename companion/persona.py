@@ -30,11 +30,54 @@ LANGUAGE_TALK = re.compile("[一-龠ァ-ヶー]語|訳|韓国|ハングル|ロ�
 POLITE = re.compile("です|ます|ません|ました|ましょ|でしょう|くださ|ございま")
 ALIAS = {"優しく": "優しい", "やさしい": "優しい", "やさしく": "優しい", "お調子もの": "お調子者",
          "素直じゃなく": "素直じゃない", "ツンデレ": "素直じゃない"}
+# TASK-32: words for the user. Each group is one word in several spellings.
+CALLS = (
+    (("きみ", "君", "キミ"), "(?<![いつっ])(?:きみ|キミ)(?=[はがをにもとのへ、。！？!?…]|って|$)"
+                          "|(?<![一-龠々ぁ-んァ-ヶーA-Za-z])君(?![一-龠])"),
+    (("あなた", "貴方", "貴女", "アナタ"), "あなた|貴方|貴女|アナタ"),
+    (("おまえ", "お前", "オマエ"), "お前|おまえ|オマエ"),
+    (("あんた", "アンタ"), "あんた(?!ん)|アンタ(?!ン)"),
+    (("てめえ", "貴様"), "てめ[えぇー]|貴様"),
+)
+ANY_CALL = re.compile("|".join(rx for _, rx in CALLS))
+WRITING = re.compile("手紙|ラブレター|メール|歌詞|小説|物語|台詞|セリフ|詩|文章|作文|例文|訳|英語")
+USER_NAME = re.compile(r"[\w・.\- ]*\w[\w・.\- ]*")
+_ME = "(?:私|わたし|僕|ぼく|俺|おれ|あたし|自分)"
+_NAME = "[「『]?([^、。！？!?,「」『』]{1,30}?)[」』]?"
+CALL_ME = re.compile("(?:.*[、。！!,])?(?:これから[はも]?|今後は?|今日からは?)?"
+                     "(?:" + _ME + "(?:のこと[はを]?|は|を))?" + _NAME
+                     + "(?:って|と)呼んで(?:ください|ほしいな?|もらえる|くれる|くれない|いいよ|ね|よ|な)*[。！!？?]*")
+CALL_SET = re.compile("(?:" + _ME + "の)?(?:呼び方|呼称|呼び名)[をは]?" + _NAME
+                      + "に(?:して|変えて|変更して|戻して)(?:ください|ほしい|ね|よ)*[。！!]*")
+CALL_HELP = re.compile("(?:" + _ME + "の)?(?:呼び方|呼称|呼び名)を?(?:変えて|変更して|変えたい|変更したい)"
+                       "(?:ください|な|ね|よ)*[。！!]*")
+NOT_ME = re.compile("[こそあ]の[子人]|彼[はをの女]|[猫犬]は|友達[はを]|キャラ|もう一|もういち")
+NOT_NAMES = {"何", "なん", "なに", "どう", "誰", "だれ", "ちゃん", "丁寧", "別", "自由"} | set(FIRST)
 _VERB = "(?:して|変えて|変更して|戻して|お願い(?:します)?)"
 _END = "(?:(?:に|で)" + _VERB + "?|" + _VERB + ")(?:ください|ほしい|ね|よ)*[。！!]*"
 _LIST = re.compile("(?:あなたの|君の)?性格(?:を|の)?(?:変えて|変えたい|変更したい|変更して|一覧|種類)"
                    "(?:を?(?:見せて|教えて))?(?:ください|な|ね|よ)*[。！!？?]*"
                    "|性格を.{1,12}(?:にして|に変えて)(?:ください|ね|よ)*[。！!]*")
+
+
+def clean_name(text):
+    """The name to call the user by, or None. Intent: it goes into the instructions of the LLM,
+    so brackets, line breaks and long text are refused."""
+    if not isinstance(text, str):
+        return None
+    t = text.replace("\u3000", " ").strip(" ")
+    return t if len(t) <= 20 and USER_NAME.fullmatch(t) else None
+
+
+def fit(text: str, name) -> str:
+    """A fixed line with the chosen name in place of its word for the user."""
+    return ANY_CALL.sub(lambda m: name, text) if name else text
+
+
+def _call_rule(now: dict) -> str:
+    name = now.get("user_name")
+    return ("- ユーザーのことは「" + name + "」と呼ぶ。毎回は呼ばず、自然な所だけで使う。"
+            "ほかの呼び方は使わない。\n") if name else ""
 
 
 def load(path: str = FILE) -> dict:
@@ -68,8 +111,12 @@ class Persona:
                 if isinstance(v, str) and v in allowed:
                     return v
             return last
-        return {"name": pick("name", self.people, None), "first_person": pick("first_person", FIRST, "私"),
-                "drift": pick("drift", RATES, "normal")}
+        out = {"name": pick("name", self.people, None), "first_person": pick("first_person", FIRST, "私"),
+               "drift": pick("drift", RATES, "normal")}
+        name = clean_name(s.get("user_name")) or clean_name(self.default.get("user_name"))
+        if name:  # TASK-32: without the setting nothing is told about it
+            out["user_name"] = name
+        return out
 
     def pick(self, now: dict):
         """(side, number, pattern). Every pattern is used once before any comes back."""
@@ -93,6 +140,7 @@ class Persona:
                 "- 口調: " + p["speech"] + "いつもと違う面を出す時も、この口調を保つ。\n"
                 "- 荒い言葉や乱暴な言い方は、" + p["rough"] + "。相手が悲しんでいる時は、相手に向けない。\n"
                 "- 自分のことは「" + now["first_person"] + "」と呼ぶ。ほかの一人称は使わない。\n"
+                + _call_rule(now) +
                 "- 自然な日本語で話す。外国語について聞かれた時と固有名詞のほかは、別の言語を混ぜない。\n"
                 "- ユーザーが話していない出来事、失敗、約束を、あったことにしない。"
                 "叱る、からかう、ほめるのは、実際に話に出たことについてだけ。\n"
@@ -119,26 +167,50 @@ class Persona:
         """Reason words for a reply that breaks the rules. Quotes and code are not checked."""
         now = self.now(saved)
         s = re.sub(r"```.*?```|`[^`]*`|https?://\S+|\[[^\]]*\]", " ", text, flags=re.S)
-        own = re.sub("「[^」]*」|『[^』]*』", " ", s)
+        name = now.get("user_name")
+        free = s.replace(name, " ") if name else s  # TASK-32: the chosen name itself is never a mistake
+        own = re.sub("「[^」]*」|『[^』]*』", " ", free)
         out = []
         if any(re.search(rx, own) for word, rx in FIRST.items() if word != now["first_person"]):
             out.append("first_person")
         if not LANGUAGE_TALK.search(heard):
-            stray = not used_tool and not re.search("[A-Za-z]", heard) and LATIN.search(s)
-            if stray or (FOREIGN.search(s) and not FOREIGN.search(heard)):
+            stray = not used_tool and not re.search("[A-Za-z]", heard) and LATIN.search(free)
+            if stray or (FOREIGN.search(free) and not FOREIGN.search(heard)):
                 out.append("language")
         if now["first_person"] not in ("俺", "僕") and BLUNT.search(own):
             out.append("tone")
         if now["name"] == "上品" and len(s.strip()) >= 8 and not POLITE.search(s):
             out.append("polite")
+        if name and not WRITING.search(heard) and any(
+                name not in words and re.search(rx, own) for words, rx in CALLS):
+            out.append("call")  # TASK-32
         return out
 
     def again(self, why: list, saved) -> str:
         fixes = {"first_person": "自分のことは「" + self.now(saved)["first_person"] + "」とだけ呼ぶ。",
                  "language": "日本語だけで書く。",
+                 "call": "ユーザーのことは「" + self.now(saved).get("user_name", "") + "」と呼び、ほかの呼び方をしない。",
                  "tone": "決められた口調に合わせ、「だろ」「だぜ」「お前」を使わない。", "polite": "「です・ます」の丁寧な言葉にする。"}
         return ("（仕組みからの指示: 直前の返事を、意味を変えずに言い直す。" + "".join(fixes[w] for w in why)
                 + "先頭に気持ちの目印があれば、同じものを付ける。言い直した返事だけを書く。）")
+
+    def _call_command(self, s: str):
+        """TASK-32: "call me ..." -> (change, fixed line), or None."""
+        if CALL_HELP.fullmatch(s):
+            return {}, "「ゆのって呼んで」のように言ってください。設定の画面でも変えられます。"
+        me = CALL_ME.fullmatch(s)
+        m = me or CALL_SET.fullmatch(s)
+        if m is None or NOT_ME.search(s):
+            return None
+        w = m[1]
+        if w in NOT_NAMES or w.endswith("っ") or "を" in w or "のこと" in w:
+            return None
+        if me is None and w in ("元", "最初", "はじめ", "初期値"):
+            w = self.default.get("user_name") or "きみ"
+        w = clean_name(w)
+        if w is None:
+            return {}, "その呼び方は使えません。20文字までで、記号を入れずに教えてください。"
+        return {"user_name": w}, "わかりました。これからは「" + w + "」と呼びます。"
 
     def command(self, text: str):
         """(change, fixed line) for a setting request, or None. Intent: the code changes the
@@ -158,6 +230,9 @@ class Persona:
         w = match("(?:性格の)?ブレ(?:を|は)?", DRIFT_WORDS)
         if w:
             return {"drift": DRIFT_WORDS[w]}, "わかりました。ブレを「" + w + "」にしました。"
+        call = self._call_command(s)  # TASK-32
+        if call is not None:
+            return call
         if _LIST.fullmatch(s):
             return {}, "選べる性格は、" + "、".join(self.people) + "です。「性格を元気にして」のように言ってください。"
         return None

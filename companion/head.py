@@ -505,8 +505,8 @@ class Head:
 
     # ---- rest (TASK-31, DESIGN v0.29 / v0.30)
     def _rest_line(self, scene: str, skip: str = "") -> str:
-        name = self.persona.now(self.state.get("persona"))["name"] if self.persona.on else None
-        return self.lines.pick(name, scene, skip)
+        now = self.persona.now(self.state.get("persona")) if self.persona.on else {}
+        return persona.fit(self.lines.pick(now.get("name"), scene, skip), now.get("user_name"))  # TASK-32
 
     def _free_gpu(self) -> bool:
         comfy = rest.free_comfy((self.cfg.get("comfy") or {}).get("comfy_port"))
@@ -612,7 +612,13 @@ class Head:
         for part, values in change.items():
             if part not in choices or not isinstance(values, dict) or not values:
                 return False
-            if any(v not in choices[part].get(k, ()) for k, v in values.items()):
+            if part == "persona" and "user_name" in values:  # TASK-32: free text, checked by its form
+                values = dict(values, user_name=persona.clean_name(values["user_name"]))
+                if values["user_name"] is None:
+                    return False
+                change = dict(change, persona=values)
+            if any(v not in choices[part].get(k, ()) for k, v in values.items()
+                   if (part, k) != ("persona", "user_name")):
                 return False
         for part, values in change.items():
             old = self.persona.now(self.state.get(part)) if part == "persona" else self.state.get(part)

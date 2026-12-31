@@ -684,6 +684,25 @@ function drawSettings(s) {
     row.appendChild(sel);
     box.appendChild(row);
   }
+  if (s.persona && "user_name" in s.persona) {
+    // TASK-32: how she calls the user. Free text, so it is saved by the button or Enter.
+    const row = document.createElement("div");
+    row.className = "setrow";
+    const name = document.createElement("span");
+    name.textContent = "あなたの呼ばれ方";
+    const input = document.createElement("input");
+    input.id = "callname";
+    input.maxLength = 20;
+    input.autocomplete = "off";
+    input.value = s.persona.user_name;
+    const save = document.createElement("button");
+    save.id = "callsave";
+    save.textContent = "保存";
+    save.onclick = () => settingsCall({ persona: { user_name: input.value } });
+    input.onkeydown = (ev) => { if (ev.key === "Enter" && !ev.isComposing) save.click(); };
+    for (const el of [name, input, save]) row.appendChild(el);
+    box.prepend(row);
+  }
   byId("ytbox").hidden = !("youtube" in s);
   byId("chbox").hidden = !s.live;
   if (s.live) byId("ytchannel").textContent = s.live.channel || "未登録";
