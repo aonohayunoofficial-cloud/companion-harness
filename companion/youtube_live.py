@@ -88,6 +88,7 @@ class Live:
         except ValueError:  # damaged: the user registers it again
             self.channel = None
         self.state, self.count = "off", 0
+        self.recent = []  # newest comments of this stream; replaced as a whole, other threads read it
         self.place = (None, None)  # chat and the token to go on from after a broken connection
         self.failure = None  # type name only
         self._stop, self._kick = threading.Event(), threading.Event()
@@ -158,11 +159,15 @@ class Live:
             s, a = i.get("snippet") or {}, i.get("authorDetails") or {}
             kind = s.get("type")
             if kind == "messageDeletedEvent":  # removed on the site, so it is removed here too
-                self.memory.remove("youtube", (s.get("messageDeletedDetails") or {}).get("deletedMessageId"))
+                gone = (s.get("messageDeletedDetails") or {}).get("deletedMessageId")
+                self.memory.remove("youtube", gone)
+                self.recent = [c for c in self.recent if c.id != gone]
             elif (kind == "textMessageEvent" or kind in GIFTS) and a.get("channelId") and not a.get("isChatOwner"):
-                new += self.memory.add(Comment("youtube", i["id"], a["channelId"], a.get("displayName") or "",
-                                               s.get("displayMessage") or "",
-                                               "gift" if kind in GIFTS else "comment"))
+                c = Comment("youtube", i["id"], a["channelId"], a.get("displayName") or "",
+                            s.get("displayMessage") or "", "gift" if kind in GIFTS else "comment")
+                if self.memory.add(c):
+                    new += 1
+                    self.recent = (self.recent + [c])[-50:]
         if new:
             self._set("receiving", self.count + new)
 
@@ -171,6 +176,7 @@ class Live:
         if self.place[0] != chat:
             self.place = (chat, None)
             self.count = 0
+            self.recent = []
         self._set("receiving")
         while self.active() and self.channel is channel and not self._stop.is_set():
             began = self.clock()

@@ -448,7 +448,7 @@ function moveMouth(e) {
 
 // TASK-17: the voice. Sentences are made one by one and played as soon as each is ready.
 const VOICE_LIMIT = 400;
-const voice = { on: localStorage.getItem("voice") !== "off", ctx: null, node: null, gen: 0,
+const voice = { on: localStorage.getItem("voice") !== "off", ctx: null, node: null, gen: 0, left: 0,
   making: Promise.resolve(), playing: Promise.resolve(), played: 0, bad: false, blocked: false };
 
 function toAvatar(msg) {
@@ -550,6 +550,7 @@ function speak(text) {
       .then(() => (gen === voice.gen ? fetchVoice(part) : null))
       .then((data) => ({ data }), (error) => ({ error }));
     voice.making = got;
+    voice.left++;
     voice.playing = voice.playing.then(async () => {
       const r = await got;
       if (gen !== voice.gen) return;
@@ -563,7 +564,7 @@ function speak(text) {
         moveMouth({ text: part });
       }
       showStatus();
-    });
+    }).finally(() => { voice.left--; mic.last = performance.now(); });
   }
 }
 
@@ -572,6 +573,7 @@ function showVoiceButton() {
 }
 
 function handle(e) {
+  if (e.type === "say" || e.type === "user_message") mic.last = performance.now();
   if (e.type === "say") { if (e.kind === "ask") askLine = String(e.text); if (e.face) toAvatar({ type: "face", name: e.face, level: e.face_level }); talk(e); if ((e.kind || "reply") === "reply") rich(e.text); else line(e.text, e.kind); }
   else if (e.type === "heard") line("you: " + e.text, "sys");
   else if (e.type === "user_message") { hush(); line("you: " + e.text, "you"); }
@@ -755,7 +757,7 @@ byId("ytremove").onclick = () => { if (confirm("登録したキーを消しま�
 // the text goes the same way as typed text. Off after every page load, so it never listens unasked.
 const MIC = { block: 2048, before: 4, pause: 6, least: 2, most: 190, low: 0.012, high: 0.04 };
 const mic = { on: false, stream: null, ctx: null, node: null, floor: 0.004, before: [], said: null,
-  words: [], since: 0, loud: 0, quiet: 0, deafUntil: 0, waiting: 0, error: "", sending: Promise.resolve() };
+  words: [], since: 0, last: 0, told: 0, loud: 0, quiet: 0, deafUntil: 0, waiting: 0, error: "", sending: Promise.resolve() };
 
 function micNote() {
   if (mic.error) return mic.error;
@@ -769,8 +771,18 @@ function drawMic() {
   b.textContent = mic.on ? "マイク: オン" : "マイク: オフ";
 }
 
+// During a stream the server is told how long nobody has spoken, so she can bring up a comment
+// without talking over the user. Run by the sound, because timers are slow behind a game.
+function micQuiet(now) {
+  if (st.mode !== "stream" || !mic.on || mic.said || mic.waiting || mic.words.length || voice.left ||
+      st.thinking || now - mic.last < 3000 || now - mic.told < 3000 || !ws || ws.readyState !== 1) return;
+  mic.told = now;
+  ws.send(JSON.stringify({ type: "quiet", seconds: Math.floor((now - mic.last) / 1000) }));
+}
+
 function micBlock(a) {
   const now = performance.now();
+  micQuiet(now);
   if (voice.node) mic.deafUntil = now + 500;  // her own voice from the speakers is not the user
   if (now < mic.deafUntil) { micEnd(); mic.before = []; return; }
   let sum = 0;
@@ -808,6 +820,7 @@ function micEnd() {
   const said = mic.said;
   mic.said = null;
   if (!said) return;
+  mic.last = performance.now();
   if (mic.loud >= MIC.least) {
     const pcm = new Int16Array(said.length * MIC.block);
     let k = 0;
@@ -849,6 +862,7 @@ function micOff(error) {
 
 async function micOn() {
   mic.on = true;
+  mic.last = performance.now();
   mic.error = "";
   showStatus();
   try {

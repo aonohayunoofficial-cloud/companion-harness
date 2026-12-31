@@ -13,6 +13,7 @@ import json
 import os
 import struct
 import threading
+import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -31,6 +32,8 @@ REPARSE = 0x400
 IMAGE_PATH = re.compile(r"/image/(img_[0-9]{8}-[0-9]{6}_[0-9]{1,10}\.png)")
 PREVIEW_PATH = re.compile(r"/preview/([0-9]{1,6})/(C[0-9]{1,2})/([1-9])")
 SCRIPT_RX = re.compile(r"<script>(.*?)</script>", re.S)
+ABOUT_COMMENTS = re.compile("コメント|コメ(?:来|き|欄)|チャット|リスナー|視聴者|誰か(?:来|き)")
+TOPIC_AFTER_S, TOPIC_EVERY_S = 15, 60  # provisional: silence before a topic, time between two topics
 IMAGE_HEADERS = {"Cross-Origin-Resource-Policy": "same-origin"}
 # TASK-17: the only library files the avatar page may load. Exact names, so no path can escape vendor.
 VENDOR_FILES = frozenset((
@@ -192,6 +195,8 @@ class Hub:
         self.ears = Ears(ears_cfg) if ears_cfg else None  # TASK-32: starts on first use
         self.key_file = ((getattr(head, "cfg", None) or {}).get("youtube") or {}).get("key_file")  # TASK-32
         self.live = None  # TASK-32: set by start_live
+        self.told = set()  # TASK-32: ids of comments she already talked about
+        self.topic_at = 0.0
         self.lock = threading.Lock()
         self.clients = set()
         self.clients_lock = threading.Lock()
@@ -434,6 +439,43 @@ class Hub:
             self._enqueue(self._run(fn, *args))
         self._drain()
 
+    def _new_comments(self) -> list:
+        """TASK-32: comments she did not talk about yet. Call it under self.lock."""
+        recent = self.live.recent
+        self.told &= {c.id for c in recent}
+        return [c for c in recent if c.id not in self.told]
+
+    def _comments_for(self, text: str) -> tuple:
+        """TASK-32: extra argument for a turn about comments, else nothing. Under self.lock."""
+        if self.watch is None or self._seen_mode() != "stream" or not ABOUT_COMMENTS.search(text):
+            return ()
+        if self.live is None or self.live.status()["state"] != "receiving":
+            return ({"receiving": False, "new": [], "old": []},)
+        new = self._new_comments()
+        self.told |= {c.id for c in new}
+        return ({"receiving": True, "new": new[-8:], "old": self.live.recent[-5:]},)
+
+    def _quiet(self, seconds) -> None:
+        """TASK-32: the page says how long nobody has spoken. Gifts come first."""
+        if self.live is None or self.watch is None or not isinstance(seconds, (int, float)):
+            return
+        with self.lock:
+            if self._seen_mode() != "stream":
+                return
+            new = self._new_comments()
+            gifts = [c for c in new if c.kind == "gift"]
+            if gifts:
+                self.told |= {c.id for c in gifts}
+                evs = self._run(self.head.gift_line, gifts)
+            elif new and seconds >= TOPIC_AFTER_S and time.monotonic() >= self.topic_at:
+                self.told |= {c.id for c in new}
+                evs = self._run(self.head.comment_topic, new[-8:])
+                self.topic_at = time.monotonic() + TOPIC_EVERY_S
+            else:
+                return
+            self._enqueue(evs)
+        self._drain()
+
     def _only_heard(self, text: str) -> bool:
         """TASK-32: True when words spoken during a stream need no answer. They are shown only."""
         fn = getattr(self.head, "listen", None)
@@ -470,7 +512,7 @@ class Hub:
             self.broadcast([self.head.event("user_message", text=s),
                             self.head.event("state", thinking=True)])
             with self.lock:  # TASK-26: the turn, its level and its order are decided in one lock
-                evs = self._run(self.head.handle_user_message, s)
+                evs = self._run(self.head.handle_user_message, s, *self._comments_for(s))
                 stay = self._stay()  # TASK-21: read the level under the same lock as the turn
                 self._enqueue(list(evs) + [self.head.event("state", thinking=False, **stay)])  # TASK-21/26
             self._drain()  # TASK-26: send outside self.lock
@@ -490,6 +532,8 @@ class Hub:
         elif t == "game_mode" and isinstance(msg.get("on"), bool):  # TASK-32
             self._call_send(self.head.set_game_mode, msg["on"])
             self.refresh_mode()
+        elif t == "quiet":  # TASK-32
+            self._quiet(msg.get("seconds"))
         elif t == "wake":  # TASK-31: the button; ignored when the game got busy again
             if getattr(self.head, "asking", False):
                 self._call_send(self.head.wake, True)
