@@ -100,6 +100,14 @@ class CommentsTest(unittest.TestCase):
         live.take([{"snippet": {"type": "messageDeletedEvent", "messageDeletedDetails": {"deletedMessageId": "a"}}}])
         self.assertEqual(["b"], [c.id for c in live.recent])
 
+    def test_comment_reply_is_grounded_in_the_comments(self):
+        """TASK-32: the prompt must ask her to use what the comments say and add nothing else."""
+        self.start([comment(1, "ラーメン食べた")], "ラーメンの話が来てるよ。")
+        self.send(type="user_message", text="コメント来てる？")
+        sent = self.h.llm.sent[0][-1]["content"]
+        self.assertIn("書いてあることを", sent)
+        self.assertIn("付け足さない", sent)
+
 
 if __name__ == "__main__":
     unittest.main()
