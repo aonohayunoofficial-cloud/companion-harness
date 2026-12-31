@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import keybox
 from gpuwatch import make_watch, mode_of
+from hearing import MAX_PCM, Ears
 import youtube_live
 from voice import Voice, speakable
 
@@ -187,6 +188,8 @@ class Hub:
         # the head replaces the whole dict, and waiting for a running turn would delay the voice.
         self.voice = (Voice(voice_cfg, settings=lambda: (getattr(head, "state", None) or {}).get("voice"))
                       if voice_cfg else None)  # TASK-17: starts on first use
+        ears_cfg = (getattr(head, "cfg", None) or {}).get("hearing")
+        self.ears = Ears(ears_cfg) if ears_cfg else None  # TASK-32: starts on first use
         self.key_file = ((getattr(head, "cfg", None) or {}).get("youtube") or {}).get("key_file")  # TASK-32
         self.live = None  # TASK-32: set by start_live
         self.lock = threading.Lock()
@@ -305,6 +308,9 @@ class Hub:
     def refresh_mode(self) -> None:
         """TASK-32: send the mode when it changed. The program names go to the log only."""
         with self.lock:
+            use = getattr(self.head, "use_mode", None)  # TASK-32: before the rest frees the GPU
+            if use and self.watch is not None:
+                self._enqueue(self._run(use, self._seen_mode()))
             step = getattr(self.head, "rest_step", None)  # TASK-31
             evs = self._run(step, self._seen_mode()) if step and self.watch is not None else []
             self._enqueue(evs)  # before the state, so the notification can show her line
@@ -396,6 +402,7 @@ class Hub:
             evs = [self.head.event("state", model=self.head.model_name,
                                    busy=self.head.busy, thinking=False,
                                    **self._stay(), **self._mode(), **self._live(),
+                                   **({"ears": True} if self.ears else {}),
                                    **({"page": self.page_id} if self.page_id else {}))]  # TASK-21/32: the body learns the level and mode on connect
             evs += self.head.pending_events()
             self._enqueue_initial(evs, conn)  # TASK-27: initial first; earlier broadcasts skip this body
@@ -505,6 +512,8 @@ class Hub:
             self.live.stop()
         if self.voice is not None:
             self.voice.stop()
+        if self.ears is not None:
+            self.ears.stop()
         fn = getattr(self.head, "shutdown_background", None)
         if fn is not None:
             fn(5.0)
@@ -567,7 +576,7 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = -1
-        if not 0 <= n <= 8192:
+        if not 0 <= n <= (MAX_PCM if self.path == "/hear" else 8192):
             return self._send(413, "text/plain; charset=utf-8", b"too large")
         raw = self.rfile.read(n)
         port = self.server.server_address[1]
@@ -575,6 +584,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, "text/plain; charset=utf-8", b"forbidden origin")
         if self.path == "/settings":  # TASK-32
             return self._settings(raw)
+        if self.path == "/hear":  # TASK-32
+            return self._hear(raw)
         voice = self.server.hub.voice
         if self.path != "/voice" or voice is None:
             return self._send(404, "text/plain; charset=utf-8", b"not found")
@@ -589,6 +600,19 @@ class Handler(BaseHTTPRequestHandler):
         if text and not data:
             return self._send(503, "text/plain; charset=utf-8", b"no voice")
         return self._send(200, "audio/wav", data, IMAGE_HEADERS)
+
+    def _hear(self, pcm: bytes):
+        """TASK-32: 16 kHz 16 bit mono sound -> {"text"}. The sound is not kept."""
+        ears = self.server.hub.ears
+        if ears is None:
+            return self._send(404, "text/plain; charset=utf-8", b"not found")
+        if not pcm or len(pcm) % 2:
+            return self._send(400, "text/plain; charset=utf-8", b"bad request")
+        text = ears.hear(pcm)
+        if text is None:
+            return self._send(503, "text/plain; charset=utf-8", b"no hearing")
+        body = json.dumps({"text": text}, ensure_ascii=False).encode("utf-8")
+        return self._send(200, "application/json; charset=utf-8", body, IMAGE_HEADERS)
 
     def _settings(self, raw=None):
         """TASK-32: GET shows the settings, POST changes one. Never sends the key back."""

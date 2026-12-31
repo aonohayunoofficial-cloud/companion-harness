@@ -29,10 +29,11 @@ class MockLLM:
 class OllamaLLM:
     """POST /api/chat, no streaming. Penalty options are not sent (HANDOFF section 5)."""
 
-    def __init__(self, base_url: str, model: str, num_ctx: int, timeout_s: int = 300):
+    def __init__(self, base_url: str, model: str, num_ctx: int, timeout_s: int = 300, think=None):
         self.url = base_url.rstrip("/") + "/api/chat"
         self.model = model
         self.num_ctx = num_ctx
+        self.think = think  # None = the model's own default
         self.timeout_s = timeout_s
         self.session = requests.Session()
         self.session.trust_env = False  # no proxy env vars, Windows proxy settings or .netrc (R2c-3b-1)
@@ -43,6 +44,8 @@ class OllamaLLM:
                 "options": {"num_ctx": self.num_ctx}}
         if tools:
             body["tools"] = tools
+        if self.think is not None:
+            body["think"] = self.think
         r = self.session.post(self.url, json=body, timeout=self.timeout_s, allow_redirects=False)
         if r.status_code != 200:
             raise RuntimeError("ollama_status_%d" % r.status_code)
@@ -76,11 +79,20 @@ class OllamaLLM:
         return r.status_code == 200
 
 
-def load_llm(models_yaml: str, timeout_s: int = 300):
+def load_small(models_yaml: str, timeout_s: int = 300):
+    """TASK-32: (name, backend) of the smaller LLM for streams and games, or None."""
+    with open(models_yaml, encoding="utf-8") as f:
+        d = yaml.safe_load(f)
+    if not d.get("stream") or d["active"] == "mock":
+        return None
+    return load_llm(models_yaml, timeout_s, "stream")
+
+
+def load_llm(models_yaml: str, timeout_s: int = 300, use: str = "active"):
     """Returns (active name, backend). Refuses 11434 (the normal user's Ollama)."""
     with open(models_yaml, encoding="utf-8") as f:
         d = yaml.safe_load(f)
-    name = str(d["active"])
+    name = str(d[use])
     m = d["models"][name]
     if m["provider"] == "mock":
         return name, MockLLM()
@@ -90,5 +102,6 @@ def load_llm(models_yaml: str, timeout_s: int = 300):
             raise ValueError("port 11434 belongs to the normal user")
         if not re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):\d{1,5}/?", base):
             raise ValueError("ollama must be on 127.0.0.1")
-        return name, OllamaLLM(base, m["model"], int(d["ollama"]["num_ctx"]), timeout_s)
+        return name, OllamaLLM(base, m["model"], int(d["ollama"]["num_ctx"]), timeout_s,
+                               m.get("think"))
     raise ValueError("unknown provider: " + str(m["provider"]))

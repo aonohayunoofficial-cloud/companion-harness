@@ -18,7 +18,7 @@ import yaml
 
 from facilities import load_facilities
 from gate import FailureBook, Gate, PathTable
-from llm import load_llm
+from llm import load_llm, load_small
 from store import Approvals, CurrentState, JsonlLog, atomic_write_json, now_local, read_json
 from turn import build_messages, strip_thinking
 import faces
@@ -159,7 +159,10 @@ def build_head(cfg_path=None, models_path=None, tools=None):
         tools.update(make_voice_tools(cfg))
     name, llm = load_llm(models_path or os.path.join(HERE, "config", "models.yaml"),
                          cfg["llm"]["timeout_s"])
-    return Head(cfg, llm, name, tools)
+    head = Head(cfg, llm, name, tools)
+    head.small = load_small(models_path or os.path.join(HERE, "config", "models.yaml"),
+                            cfg["llm"]["timeout_s"])  # TASK-32
+    return head
 
 
 class Head:
@@ -206,6 +209,8 @@ class Head:
             self.system_prompt += faces.RULE
         self.persona = persona.Persona(cfg.get("persona"))  # TASK-17: off without the section
         self.lines = rest.Lines()
+        self.main = (model_name, llm)  # TASK-32
+        self.small = None  # TASK-32: (name, LLM) for streams and games; None = never change
         self.resting = False  # TASK-31: memory only; a restart starts awake
         self.asking = False  # TASK-31: she asked to come back and waits for the button
         self._free_tries = 0
@@ -555,6 +560,21 @@ class Head:
         return [self.say(text=line, kind="reply")]
 
     # ---- mode (TASK-32, DESIGN v0.30)
+    def use_mode(self, mode: str) -> list:
+        """The smaller LLM while the game needs the GPU. If the old one does not leave the GPU,
+        nothing changes and the next look tries again, so two are never loaded together."""
+        if self.small is None or mode == "unknown":
+            return []
+        want = self.small if mode in ("stream", "game") else self.main
+        if want[1] is self.llm or not self._release_llm():
+            return []
+        self.model_name, self.llm = want
+        self.log_event("llm_switch", model=self.model_name, mode=mode)
+        if want is self.small:  # the large one waits for the next message
+            self.llm_loading = threading.Thread(target=self.llm.load, name="llm-load", daemon=True)
+            self.llm_loading.start()
+        return [self.event("state", model=self.model_name)]
+
     def set_game_mode(self, on: bool) -> list:
         """The button on the screen. Saved, so the choice survives a restart."""
         self.state["game_mode"] = on

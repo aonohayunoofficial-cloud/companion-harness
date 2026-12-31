@@ -4,6 +4,7 @@
 # mock = fixed replies, no LLM call (gate/state/log tests)
 version: 1
 active: 'qwen3.8:27b'
+stream: 'gemma4:12b-it-qat'          # TASK-32: used while streaming or in game mode. Remove = always active
 ollama:
   base_url: 'http://127.0.0.1:11435'   # AgentUser. Never 11434.
   num_ctx: 16384                       # SPEC-LLM-002 range 16K-32K (provisional)
@@ -12,4 +13,5 @@ models:
   qwen3.6:       {provider: ollama, model: 'qwen3.6'}
   'gemma4:26b':  {provider: ollama, model: 'gemma4:26b'}
   'qwen3.8:27b': {provider: ollama, model: 'qwen3.8:27b'}
+  'gemma4:12b-it-qat': {provider: ollama, model: 'gemma4:12b-it-qat', think: false}
   mock:          {provider: mock}

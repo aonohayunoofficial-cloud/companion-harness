@@ -61,7 +61,7 @@ body { box-sizing: border-box; padding-right: 36vw; }
 <div id="log"></div>
 <div id="approvals"></div>
 <div id="ask" class="ap" hidden>休憩から戻っていいか、聞いています。 <button id="wake">戻っていいよ</button></div>
-<div id="bar"><input id="text" autocomplete="off"><button id="send">Send</button></div>
+<div id="bar"><input id="text" autocomplete="off"><button id="send">Send</button><button id="mic" hidden></button></div>
 <iframe id="avatar" src="/avatar" title="avatar"></iframe>
 <script>
 "use strict";
@@ -89,9 +89,11 @@ function showStatus() {
     (MODES[st.mode] ? " | モード: " + MODES[st.mode] : "") +
     (LIVE_WORDS[st.comments] ? " | コメント: " + LIVE_WORDS[st.comments] +
       (st.comments === "receiving" ? "（" + st.comment_count + "件）" : "") : "") +
+    (micNote() ? " | マイク: " + micNote() : "") +
     (st.thinking ? " | thinking" : "") + (st.busy ? " | busy" : "") +
     (!voice.on || !voice.bad ? "" : voice.blocked
       ? " | 音が止められています。画面を一度クリックしてください" : " | voice: error");
+  drawMic();
   const g = document.getElementById("game");
   g.hidden = !st.mode;
   document.getElementById("ask").hidden = !st.ask;
@@ -573,7 +575,7 @@ function handle(e) {
   if (e.type === "say") { if (e.kind === "ask") askLine = String(e.text); if (e.face) toAvatar({ type: "face", name: e.face, level: e.face_level }); talk(e); if ((e.kind || "reply") === "reply") rich(e.text); else line(e.text, e.kind); }
   else if (e.type === "user_message") { hush(); line("you: " + e.text, "you"); }
   else if (e.type === "state") {
-    for (const k of ["model", "busy", "thinking", "mode", "game_mode", "ask", "notify", "comments", "comment_count"]) if (k in e) st[k] = e[k];
+    for (const k of ["model", "busy", "thinking", "mode", "game_mode", "ask", "notify", "comments", "comment_count", "ears"]) if (k in e) st[k] = e[k];
     if ("mode" in e) restAvatar();
     if (e.page) checkPage(e.page);
     showStatus();
@@ -727,6 +729,107 @@ byId("chsave").onclick = () => {
 byId("chremove").onclick = () => settingsCall({ youtube: "channel", channel: "" });
 byId("ytcheck").onclick = () => settingsCall({ youtube: "check" });
 byId("ytremove").onclick = () => { if (confirm("登録したキーを消しますか？")) settingsCall({ youtube: "remove" }); };
+
+// TASK-32: the microphone. The page cuts the sound at pauses, the server turns it into text, and
+// the text goes the same way as typed text. Off after every page load, so it never listens unasked.
+const MIC = { block: 2048, before: 4, pause: 6, least: 2, most: 190, low: 0.012, high: 0.04 };
+const mic = { on: false, stream: null, ctx: null, node: null, floor: 0.004, before: [], said: null,
+  loud: 0, quiet: 0, deafUntil: 0, waiting: 0, error: "", sending: Promise.resolve() };
+
+function micNote() {
+  if (mic.error) return mic.error;
+  if (!mic.on) return "";
+  return mic.waiting ? "文字にしています" : mic.said ? "声が入っています" : "聞いています";
+}
+
+function drawMic() {
+  const b = byId("mic");
+  b.hidden = !st.ears;
+  b.textContent = mic.on ? "マイク: オン" : "マイク: オフ";
+}
+
+function micBlock(a) {
+  const now = performance.now();
+  if (voice.node) mic.deafUntil = now + 500;  // her own voice from the speakers is not the user
+  if (now < mic.deafUntil) { micEnd(); mic.before = []; return; }
+  let sum = 0;
+  for (const v of a) sum += v * v;
+  const rms = Math.sqrt(sum / a.length);
+  mic.floor += (rms - mic.floor) * (rms < mic.floor ? 0.2 : 0.002);  // the noise of the room
+  const loud = rms > Math.min(MIC.high, Math.max(MIC.low, mic.floor * 3));
+  if (!mic.said) {
+    mic.before.push(a);
+    if (loud) {
+      mic.said = mic.before;  // with the half second before, so the first letter is not lost
+      mic.before = [];
+      mic.loud = 1;
+      mic.quiet = 0;
+      showStatus();
+    } else if (mic.before.length > MIC.before) mic.before.shift();
+    return;
+  }
+  mic.said.push(a);
+  if (loud) { mic.loud++; mic.quiet = 0; } else mic.quiet++;
+  if (mic.quiet >= MIC.pause || mic.said.length >= MIC.most) micEnd();
+}
+
+function micEnd() {
+  const said = mic.said;
+  mic.said = null;
+  if (!said) return;
+  if (mic.loud >= MIC.least) {
+    const pcm = new Int16Array(said.length * MIC.block);
+    let k = 0;
+    for (const a of said) for (const v of a) pcm[k++] = Math.round(Math.max(-1, Math.min(1, v)) * 32767);
+    mic.waiting++;
+    mic.sending = mic.sending.then(() => micSend(pcm.buffer));
+  }
+  showStatus();
+}
+
+async function micSend(body) {
+  try {
+    const r = await fetch("/hear", { method: "POST", body });
+    if (!r.ok) throw new Error("hear " + r.status);
+    const text = (await r.json()).text;
+    mic.error = "";
+    if (text && mic.on) send({ type: "user_message", text });
+  } catch (err) {
+    mic.error = "聞き取れませんでした";
+  }
+  mic.waiting--;
+  showStatus();
+}
+
+function micOff(error) {
+  mic.on = false;
+  mic.error = error || "";
+  if (mic.stream) for (const t of mic.stream.getTracks()) t.stop();
+  if (mic.ctx) mic.ctx.close().catch(() => {});
+  mic.stream = mic.ctx = mic.node = mic.said = null;
+  mic.before = [];
+  showStatus();
+}
+
+async function micOn() {
+  mic.on = true;
+  mic.error = "";
+  showStatus();
+  try {
+    mic.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+    if (!mic.on) { micOff(); return; }
+    mic.stream.getAudioTracks()[0].onended = () => micOff("マイクが外れました");
+    mic.ctx = new AudioContext({ sampleRate: 16000 });
+    mic.node = mic.ctx.createScriptProcessor(MIC.block, 1, 1);
+    mic.node.onaudioprocess = (ev) => { if (mic.on) micBlock(new Float32Array(ev.inputBuffer.getChannelData(0))); };
+    mic.ctx.createMediaStreamSource(mic.stream).connect(mic.node);
+    mic.node.connect(mic.ctx.destination);
+    await mic.ctx.resume();
+  } catch (err) {
+    micOff(err.name === "NotAllowedError" ? "ブラウザーで許可されていません" : "使えません");
+  }
+}
+byId("mic").onclick = () => { if (mic.on) micOff(); else micOn(); };
 
 function sendText() {
   const t = document.getElementById("text");

@@ -60,3 +60,12 @@ persona:
 # Not in paths.yaml, so tools cannot touch it
 youtube:
   key_file: 'A:\secrets\youtube_api_key.bin'
+
+# TASK-32: turns the user's speech into text on the CPU (hearing.py). The sound is not saved.
+# Remove this section to take the microphone button away
+hearing:
+  python: 'A:\workspace\tools\stt\venv\Scripts\python.exe'
+  repo: 'A:\workspace\tools\stt'
+  model: 'A:\workspace\tools\stt\turbo'   # picked with the user's own voice (2026-12-31)
+  threads: 8
+  log: 'A:\logs\stt_worker.log'
