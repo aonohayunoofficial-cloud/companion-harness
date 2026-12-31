@@ -534,6 +534,8 @@ class Hub:
             self.refresh_mode()
         elif t == "quiet":  # TASK-32
             self._quiet(msg.get("seconds"))
+        elif t == "screen" and isinstance(msg.get("image"), str):  # TASK-33
+            self._call_send(self.head.see_screen, msg["image"])
         elif t == "wake":  # TASK-31: the button; ignored when the game got busy again
             if getattr(self.head, "asking", False):
                 self._call_send(self.head.wake, True)

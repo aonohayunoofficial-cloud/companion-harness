@@ -61,7 +61,7 @@ body { box-sizing: border-box; padding-right: 36vw; }
 <div id="log"></div>
 <div id="approvals"></div>
 <div id="ask" class="ap" hidden>休憩から戻っていいか、聞いています。 <button id="wake">戻っていいよ</button></div>
-<div id="bar"><input id="text" autocomplete="off"><button id="send">Send</button><button id="mic" hidden></button></div>
+<div id="bar"><input id="text" autocomplete="off"><button id="send">Send</button><button id="mic" hidden></button><button id="screen" hidden>画面</button></div>
 <iframe id="avatar" src="/avatar" title="avatar"></iframe>
 <script>
 "use strict";
@@ -97,6 +97,7 @@ function showStatus() {
   const g = document.getElementById("game");
   g.hidden = !st.mode;
   document.getElementById("ask").hidden = !st.ask;
+  document.getElementById("screen").hidden = !st.connected;
   showNotice();
   g.textContent = st.game_mode ? "ゲームモード: オン" : "ゲームモード: オフ";
 }
@@ -879,6 +880,37 @@ async function micOn() {
     micOff(err.name === "NotAllowedError" ? "ブラウザーで許可されていません" : "使えません");
   }
 }
+// TASK-33: look at the screen the user shares (案A). The browser runs as the user, so it can see the game.
+const scr = { stream: null };
+async function lookScreen() {
+  try {
+    if (!scr.stream || !scr.stream.active) {
+      scr.stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      const track = scr.stream.getVideoTracks()[0];
+      if (track) track.onended = () => { scr.stream = null; };
+    }
+    const v = document.createElement("video");
+    v.muted = true;
+    v.srcObject = scr.stream;
+    await v.play();
+    await new Promise((ok) => setTimeout(ok, 300));
+    const vw = v.videoWidth || 1280;
+    const vh = v.videoHeight || 720;
+    const w = Math.min(1280, vw);
+    const h = Math.round(vh * w / vw);
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    c.getContext("2d").drawImage(v, 0, 0, w, h);
+    v.pause();
+    v.srcObject = null;
+    send({ type: "screen", image: c.toDataURL("image/jpeg", 0.7) });
+    line("画面を送りました", "sys");
+  } catch (err) {
+    if (!err || err.name !== "NotAllowedError") line("画面を見せられません: " + (err && err.name), "error");
+  }
+}
+byId("screen").onclick = lookScreen;
 byId("mic").onclick = () => { if (mic.on) micOff(); else micOn(); };
 
 function sendText() {

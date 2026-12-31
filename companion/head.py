@@ -128,6 +128,10 @@ LISTEN_RULE = (
     "「はい」か「いいえ」だけを書く。")
 
 
+# TASK-33: what to say when the user shares the screen (DESIGN v0.36 / v0.38)
+SEE_SCREEN_LINE = ("ユーザーが今見ている画面の写真です。映っていることを、日本語で2文以内で短く具体的に伝えて。"
+                   "映っていないことは言わない。")
+SEE_SCREEN_FAIL = "ごめんなさい、画面を見られませんでした。"
 TOPIC_LINE = ("（仕組みからの指示。ユーザーの言葉ではない。配信者が少し黙っているので、上のコメントから話題を1つだけ選び、"
               "誰のどんなコメントかを短く伝えて、配信者に話を振る。2文まで。）")
 QUIET_LINE = "（配信中、少し静かになった）"  # stands in the history before words she began herself
@@ -587,6 +591,27 @@ class Head:
         note = ("（仕組みからの情報。ユーザーが少し前に声に出していた言葉で、あなたへの言葉ではない: "
                 + " / ".join(said) + "）\n")
         return base[:-1] + [dict(base[-1], content=note + base[-1]["content"])]
+
+    # ---- screen (TASK-33, DESIGN v0.36 / v0.38 案A)
+    def see_screen(self, data_url: str) -> list:
+        """Look at one screen picture the browser shared, and say what is on it.
+        The picture stays in memory: it is not saved or logged. The smaller LLM reads images."""
+        if not isinstance(data_url, str) or not data_url.startswith("data:image/") or "," not in data_url:
+            return []
+        b64 = data_url.split(",", 1)[1].strip()
+        if not b64 or self.small is None:
+            return []
+        name, llm = self.small
+        try:
+            got = strip_thinking(llm.chat([{"role": "user", "content": SEE_SCREEN_LINE,
+                                            "images": [b64]}], []))
+        except Exception as e:
+            self.log_event("llm_error", model=name, error=type(e).__name__)
+            return [self.say(text=SEE_SCREEN_FAIL, kind="error")]
+        text = str(got.get("content") or "").strip()
+        if not text:
+            return [self.say(text=SEE_SCREEN_FAIL, kind="error")]
+        return [self.say(text=text, kind="reply")]
 
     # ---- personality (TASK-17, persona.py)
     def _persona_command(self, text: str):
