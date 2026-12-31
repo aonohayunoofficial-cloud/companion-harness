@@ -13,6 +13,10 @@ OUT = os.fdopen(os.dup(1), "wb")
 os.dup2(2, 1)
 
 
+# TASK-32: short questions were heard as other common phrases, so the model gets examples.
+HINT = "配信中の会話です。コメント来てる？コメント読んで。リスナーさん、何て言ってる？今何時？よし、回復しよう。敵が来てる。ちょっと休憩しよう。この動画、あとで編集しよう。"
+
+
 def reply(head, data=b""):
     OUT.write(json.dumps(dict(head, size=len(data))).encode("ascii") + b"\n" + data)
     OUT.flush()
@@ -28,7 +32,7 @@ def main():
     def hear(pcm, vad=True):
         audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
         found = model.transcribe(audio, language="ja", beam_size=5, condition_on_previous_text=False,
-                                 vad_filter=vad)[0]  # vad: silence and noise give no text
+                                 vad_filter=vad, initial_prompt=HINT)[0]  # vad: silence and noise give no text
         return "".join(s.text for s in found).strip()
 
     for vad in (False, True):  # the first call is slow
