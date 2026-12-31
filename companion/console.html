@@ -61,6 +61,7 @@ body { box-sizing: border-box; padding-right: 36vw; }
 <div id="log"></div>
 <div id="approvals"></div>
 <div id="ask" class="ap" hidden>休憩から戻っていいか、聞いています。 <button id="wake">戻っていいよ</button></div>
+<div id="screenask" class="ap" hidden>画面を見てもいい？ <button id="screenok">いいよ</button></div>
 <div id="bar"><input id="text" autocomplete="off"><button id="send">Send</button><button id="mic" hidden></button><button id="screen" hidden>画面</button></div>
 <iframe id="avatar" src="/avatar" title="avatar"></iframe>
 <script>
@@ -583,6 +584,8 @@ function handle(e) {
     if ("mode" in e) restAvatar();
     if (e.page) checkPage(e.page);
     showStatus();
+  else if (e.type === "screen_ask") byId("screenask").hidden = false;
+  else if (e.type === "screen_go") startShare();
   } else if (e.type === "approval_request") addApproval(e);
   else if (e.type === "progress") showProgress(e);
   else if (e.type === "screen" && e.kind === "model_cards") addCards(e);
@@ -882,13 +885,25 @@ async function micOn() {
 }
 // TASK-33: look at the screen the user shares (案A). The browser runs as the user, so it can see the game.
 const scr = { stream: null };
-async function lookScreen() {
+async function startShare() {
+  if (scr.stream && scr.stream.active) { byId("screenask").hidden = true; return true; }
   try {
-    if (!scr.stream || !scr.stream.active) {
-      scr.stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
-      const track = scr.stream.getVideoTracks()[0];
-      if (track) track.onended = () => { scr.stream = null; };
-    }
+    scr.stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+    const track = scr.stream.getVideoTracks()[0];
+    if (track) track.onended = () => { scr.stream = null; send({ type: "screen_off" }); };
+    byId("screenask").hidden = true;
+    send({ type: "screen_ok" });
+    line("画面の共有をONにしました", "sys");
+    return true;
+  } catch (err) {
+    byId("screenask").hidden = false;
+    if (!err || err.name !== "NotAllowedError") line("画面を見せられません: " + (err && err.name), "error");
+    return false;
+  }
+}
+async function lookScreen() {
+  if (!(await startShare())) return;
+  try {
     const v = document.createElement("video");
     v.muted = true;
     v.srcObject = scr.stream;
@@ -911,6 +926,7 @@ async function lookScreen() {
   }
 }
 byId("screen").onclick = lookScreen;
+byId("screenok").onclick = () => { startShare(); };
 byId("mic").onclick = () => { if (mic.on) micOff(); else micOn(); };
 
 function sendText() {

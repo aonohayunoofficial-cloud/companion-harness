@@ -33,6 +33,8 @@ IMAGE_PATH = re.compile(r"/image/(img_[0-9]{8}-[0-9]{6}_[0-9]{1,10}\.png)")
 PREVIEW_PATH = re.compile(r"/preview/([0-9]{1,6})/(C[0-9]{1,2})/([1-9])")
 SCRIPT_RX = re.compile(r"<script>(.*?)</script>", re.S)
 ABOUT_COMMENTS = re.compile("コメント|コメ(?:来|き|欄)|チャット|リスナー|視聴者|誰か(?:来|き)")
+SCREEN_ASK_LINE = "画面を見てもいい？"  # TASK-33
+SCREEN_YES_WORDS = ("いいよ", "いいですよ", "オッケー", "おっけー", "OK", "ok", "はい", "うん")  # TASK-33
 TOPIC_AFTER_S, TOPIC_EVERY_S = 15, 60  # provisional: silence before a topic, time between two topics
 IMAGE_HEADERS = {"Cross-Origin-Resource-Policy": "same-origin"}
 # TASK-17: the only library files the avatar page may load. Exact names, so no path can escape vendor.
@@ -205,6 +207,8 @@ class Hub:
         self.log_failure = None  # TASK-21: type name of the last swallowed server error (no message text)
         self.watch = None  # TASK-32: set by start_watch; without it no mode is sent
         self._mode_sent = {}
+        self._screen_asked = False  # TASK-33: asked in this stream/game mode
+        self._screen_ok = False  # TASK-33: the page says the screen is shared
         self.page_id = None  # TASK-31: set by main()
         self._out_lock = threading.Lock()  # TASK-26: guards only the queue and the sender flag (held briefly)
         # TASK-27: (conn, targets, events); conn for one body, else targets = set fixed at queue time
@@ -310,6 +314,26 @@ class Hub:
         """TASK-31: the mode from the programs alone."""
         return "unknown" if self.watch.broken else mode_of(self.watch.active, self._game_mode())
 
+    def _screen_ask_events(self, mode) -> list:
+        """TASK-33: in stream and game modes ask once whether the screen may be looked at."""
+        if mode in ("stream", "game"):
+            if self._screen_asked or self._screen_ok:
+                return []
+            self._screen_asked = True
+            out = [self.head.event("screen_ask")]
+            say = getattr(self.head, "say", None)
+            if say is not None:
+                out.insert(0, say(text=SCREEN_ASK_LINE, kind="reply"))
+            return out
+        self._screen_asked = False
+        return []
+
+    def _screen_yes(self, text: str) -> bool:
+        """TASK-33: a yes to the screen question, while one is waiting."""
+        if not self._screen_asked or self._screen_ok:
+            return False
+        return any(w in text for w in SCREEN_YES_WORDS)
+
     def refresh_mode(self) -> None:
         """TASK-32: send the mode when it changed. The program names go to the log only."""
         with self.lock:
@@ -322,7 +346,8 @@ class Hub:
             now = self._mode()
             if now != self._mode_sent:
                 self._mode_sent = now
-                self._enqueue([self.head.event("state", **now)])
+                extra = self._screen_ask_events(now.get("mode"))
+                self._enqueue(extra + [self.head.event("state", **now)])
                 self.head.log_event("mode", programs=sorted(self.watch.active),
                                     error=self.watch.error, **now)
         self._drain()
@@ -515,6 +540,9 @@ class Hub:
                 evs = self._run(self.head.handle_user_message, s, *self._comments_for(s))
                 stay = self._stay()  # TASK-21: read the level under the same lock as the turn
                 self._enqueue(list(evs) + [self.head.event("state", thinking=False, **stay)])  # TASK-21/26
+                if self._screen_yes(s):  # TASK-33
+                    self._screen_asked = False
+                    self._enqueue([self.head.event("screen_go")])
             self._drain()  # TASK-26: send outside self.lock
         elif t == "approval_response":
             name = msg.get("name")
@@ -536,6 +564,11 @@ class Hub:
             self._quiet(msg.get("seconds"))
         elif t == "screen" and isinstance(msg.get("image"), str):  # TASK-33
             self._call_send(self.head.see_screen, msg["image"])
+        elif t == "screen_ok":  # TASK-33
+            self._screen_ok = True
+        elif t == "screen_off":  # TASK-33
+            self._screen_ok = False
+            self._screen_asked = False
         elif t == "wake":  # TASK-31: the button; ignored when the game got busy again
             if getattr(self.head, "asking", False):
                 self._call_send(self.head.wake, True)
